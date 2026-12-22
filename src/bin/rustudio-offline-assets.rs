@@ -176,6 +176,8 @@ fn scan_text(
         "http://www.roblox.com/asset/?id=",
         "https://assetdelivery.roblox.com/v1/asset/?id=",
         "http://assetdelivery.roblox.com/v1/asset/?id=",
+        "https://",
+        "http://",
         "rbxthumb://",
         "https://tr.rbxcdn.com/",
         "https://t0.rbxcdn.com/",
