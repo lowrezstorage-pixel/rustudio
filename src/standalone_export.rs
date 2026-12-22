@@ -819,6 +819,14 @@ mod tests {
         add_embedded_asset_dependencies(&bytes, &mut queue, &visited, &mut thumbnails);
         assert!(queue.contains(&AssetRef { id: 987654321, version: None }));
         assert!(thumbnails.contains("https://tr.rbxcdn.com/example-image"));
+
+        // AssetDelivery can wrap RBXM payloads in gzip even though the DOM
+        // itself is a regular RBXM stream.
+        use std::io::Write;
+        let mut gzip = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::fast());
+        gzip.write_all(&bytes).unwrap();
+        let compressed = gzip.finish().unwrap();
+        assert!(decode_asset_dom(&compressed).is_some());
     }
 
     #[test]
