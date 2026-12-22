@@ -2,6 +2,7 @@
 //!
 //! Usage: rustudio-contained-pack PLAYER_EXECUTABLE BUNDLE_DIRECTORY OUTPUT
 
+#[cfg(not(target_arch = "wasm32"))]
 fn main() {
     if let Err(error) = run() {
         eprintln!("contained executable pack failed: {error}");
@@ -9,6 +10,12 @@ fn main() {
     }
 }
 
+#[cfg(target_arch = "wasm32")]
+fn main() {
+    eprintln!("contained executable packing is only available on native targets");
+}
+
+#[cfg(not(target_arch = "wasm32"))]
 fn run() -> Result<(), String> {
     let mut args = std::env::args_os().skip(1);
     let player = args.next().map(std::path::PathBuf::from)
