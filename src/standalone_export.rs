@@ -138,10 +138,22 @@ pub(crate) fn build(
     }
 
     let (asset_refs, thumbnails) = discover_dependencies(doc, &source_studio)?;
+    let mut thumbnail_refs: HashSet<String> = thumbnails.into_iter().collect();
     fs::create_dir_all(stage.join("cache/assets")).map_err(|e| e.to_string())?;
     fs::create_dir_all(stage.join("cache/thumbs")).map_err(|e| e.to_string())?;
-    let mut missing = download_assets(&asset_refs, &stage.join("cache"), account.clone(), cached_assets)?;
-    missing.extend(cache_thumbnails(&thumbnails, &stage.join("cache"))?);
+    // Extraction validates this directory, even when every requested cloud
+    // asset was loaded from the place or when the place has no cloud assets.
+    fs::write(stage.join("cache/.rustudio-cache"), b"rustudio-contained-cache")
+        .map_err(|e| format!("Creating asset-cache marker: {e}"))?;
+    let mut missing = download_assets(
+        &asset_refs,
+        &stage.join("cache"),
+        account.clone(),
+        &mut thumbnail_refs,
+        cached_assets,
+    )?;
+    let thumbnail_list: Vec<String> = thumbnail_refs.into_iter().collect();
+    missing.extend(cache_thumbnails(&thumbnail_list, &stage.join("cache"))?);
     if !missing.is_empty() {
         let mut report = String::from(
             "Some Roblox assets or thumbnails could not be retrieved while building this game.\n\
@@ -389,6 +401,7 @@ fn download_assets(
     references: &[AssetRef],
     cache_root: &Path,
     account: Option<SharedClient>,
+    thumbnails: &mut HashSet<String>,
     cached_assets: HashMap<AssetRef, Arc<Vec<u8>>>,
 ) -> Result<Vec<String>, String> {
     let mut store = AssetStore::default();
@@ -414,7 +427,7 @@ fn download_assets(
                 save_asset(cache_root, asset, bytes)?;
                 let before = visited.len() + queue.len();
                 add_texture_pack_dependencies(bytes, &mut queue, &visited);
-                add_embedded_asset_dependencies(bytes, &mut queue, &visited);
+                add_embedded_asset_dependencies(bytes, &mut queue, &visited, thumbnails);
                 total += (visited.len() + queue.len()).saturating_sub(before);
                 completed += 1;
                 item("Collecting game assets", &format!("Asset {} (already loaded)", asset.id), completed, total.max(1));
@@ -425,7 +438,7 @@ fn download_assets(
                     save_asset(cache_root, asset, &bytes)?;
                     let before = visited.len() + queue.len();
                     add_texture_pack_dependencies(&bytes, &mut queue, &visited);
-                    add_embedded_asset_dependencies(&bytes, &mut queue, &visited);
+                    add_embedded_asset_dependencies(&bytes, &mut queue, &visited, thumbnails);
                     total += (visited.len() + queue.len()).saturating_sub(before);
                     completed += 1;
                     item("Collecting game assets", &format!("Asset {}", asset.id), completed, total.max(1));
@@ -450,7 +463,7 @@ fn download_assets(
                         save_asset(cache_root, asset, &bytes)?;
                         let before = visited.len() + queue.len();
                         add_texture_pack_dependencies(&bytes, &mut queue, &visited);
-                        add_embedded_asset_dependencies(&bytes, &mut queue, &visited);
+                        add_embedded_asset_dependencies(&bytes, &mut queue, &visited, thumbnails);
                         let after = visited.len() + queue.len();
                         if after > before {
                             total += after - before;
@@ -506,17 +519,47 @@ fn add_texture_pack_dependencies(
     }
 }
 
-/// Text-backed Roblox assets (notably Decal XML wrappers and material
-/// metadata) can point at further asset IDs that aren't in the place DOM.
+/// Roblox assets can themselves contain dependency graphs. XML wrappers
+/// expose their references as text; binary RBXM assets need to be decoded
+/// back to a DOM so SurfaceAppearance, MeshPart, Decal, Script and Font
+/// properties contribute their nested textures and other dependencies.
 fn add_embedded_asset_dependencies(
     bytes: &[u8],
     queue: &mut VecDeque<AssetRef>,
     visited: &HashSet<AssetRef>,
+    thumbnails: &mut HashSet<String>,
 ) {
-    let Ok(text) = std::str::from_utf8(bytes) else { return };
     let mut found = HashSet::new();
-    let mut thumbnails = HashSet::new();
-    scan_text(text, &mut found, &mut thumbnails, false);
+    if let Ok(text) = std::str::from_utf8(bytes) {
+        scan_text(text, &mut found, thumbnails, false);
+    }
+
+    if let Ok(dom) = Document::decode(bytes) {
+        for instance in dom.descendants() {
+            for (name, value) in &instance.properties {
+                match value {
+                    Variant::ContentId(content) => {
+                        scan_text(content.as_str(), &mut found, thumbnails, false);
+                    }
+                    Variant::Content(content) => {
+                        if let Some(uri) = content.as_uri() {
+                            scan_text(uri, &mut found, thumbnails, false);
+                        }
+                    }
+                    Variant::Font(font) => {
+                        scan_text(&font.family, &mut found, thumbnails, false);
+                    }
+                    Variant::String(text) => {
+                        let source = name.as_str() == "Source"
+                            && matches!(instance.class.as_str(), "Script" | "LocalScript" | "ModuleScript");
+                        scan_text(text, &mut found, thumbnails, source);
+                    }
+                    _ => {}
+                }
+            }
+        }
+    }
+
     for asset in found {
         if !visited.contains(&asset) {
             queue.push_back(asset);
