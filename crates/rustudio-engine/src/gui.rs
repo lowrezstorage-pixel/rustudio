@@ -7963,22 +7963,30 @@ mod ui_fix_tests {
     }
 
     #[test]
-    fn missing_font_family_registers_a_fallback_face() {
+    fn family_uses_fallback_when_font_family_is_missing() {
         let ctx = egui::Context::default();
         let mut gui = Gui::default();
+        let mut store = AssetStore::default();
+        let uri = format!("rbxtemp://rustudio/missing-font-family-{}.json", std::process::id());
+        rustudio_core::assets::unregister_generated(&uri);
+        let requested = (uri.clone(), 400, false);
+
+        let mut first = FontFamily::Proportional;
         let mut out = ctx.run_ui(Default::default(), |ui| {
-            let _ = gui.missing_font_family(ui.ctx());
+            first = gui.family(ui.ctx(), &mut store, &requested);
         });
         out.textures_delta.clear();
-        assert!(gui.face_pending, "the queued font should be pending until the next pass");
+        assert_eq!(first, FontFamily::Proportional);
+        assert!(gui.face_pending, "the fallback font should be queued until the next pass");
 
         let mut second = FontFamily::Proportional;
         let mut out = ctx.run_ui(Default::default(), |ui| {
-            second = gui.missing_font_family(ui.ctx());
+            second = gui.family(ui.ctx(), &mut store, &requested);
         });
         out.textures_delta.clear();
         assert_eq!(second, FontFamily::Name("rbx:missing-font".into()));
         assert!(!gui.face_pending);
+        rustudio_core::assets::unregister_generated(&uri);
     }
 
     #[test]
