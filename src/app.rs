@@ -2252,12 +2252,12 @@ impl Editor {
                 #[cfg(not(any(target_arch = "wasm32", target_os = "ios", target_os = "android")))]
                 if self.game.doc.id != document {
                     self.error("Standalone export cancelled: document changed");
-                } else if let Some(parent) = path {
+                } else {
                     let stem = crate::mesh_export::sanitized_base_name(&self.game.doc.title);
-                    let mut output = parent.join(format!("{stem}-standalone"));
+                    let mut output = path.join(format!("{stem}-standalone"));
                     let mut suffix = 2usize;
                     while output.exists() {
-                        output = parent.join(format!("{stem}-standalone-{suffix}"));
+                        output = path.join(format!("{stem}-standalone-{suffix}"));
                         suffix += 1;
                     }
                     self.start_export(Vec::new(), output, crate::export_progress::Format::Standalone);
