@@ -3,7 +3,8 @@
 //! This binary is intentionally separate from the player. It runs while the
 //! exporter still has network access, downloads every statically discoverable
 //! Roblox asset, and copies those bytes into the bundle's runtime cache. The
-//! player itself is launched with RUSTUDIO_OFFLINE=1.
+//! contained player uses these files first and requests missing supported
+//! Roblox content at runtime when a network connection is available.
 
 use std::{
     collections::{HashSet, VecDeque},
