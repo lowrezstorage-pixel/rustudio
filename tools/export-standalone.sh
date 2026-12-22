@@ -85,6 +85,17 @@ set "RUSTUDIO_STUDIO_DIR=%HERE%studio"
 set "RUSTUDIO_STUDIO_DOWNLOAD_DIR=%HERE%studio"
 set "RUSTUDIO_CONTENT_DIR=%HERE%studio\content"
 set "RUSTUDIO_CACHE_DIR=%HERE%cache"
+set "RUSTUDIO_NO_STUDIO_FETCH=1"
+set "RUSTUDIO_NO_UPDATE_CHECK=1"
+"%HERE%$player_name" "%HERE%$place_name" %*
+EOF
+    cat >"$out/run-offline.cmd" <<EOF
+@echo off
+set "HERE=%~dp0"
+set "RUSTUDIO_STUDIO_DIR=%HERE%studio"
+set "RUSTUDIO_STUDIO_DOWNLOAD_DIR=%HERE%studio"
+set "RUSTUDIO_CONTENT_DIR=%HERE%studio\content"
+set "RUSTUDIO_CACHE_DIR=%HERE%cache"
 set "RUSTUDIO_OFFLINE=1"
 set "RUSTUDIO_NO_STUDIO_FETCH=1"
 set "RUSTUDIO_NO_SESSION=1"
@@ -100,44 +111,58 @@ export RUSTUDIO_STUDIO_DIR="\$HERE/studio"
 export RUSTUDIO_STUDIO_DOWNLOAD_DIR="\$HERE/studio"
 export RUSTUDIO_CONTENT_DIR="\$HERE/studio/content"
 export RUSTUDIO_CACHE_DIR="\$HERE/cache"
+export RUSTUDIO_NO_STUDIO_FETCH=1
+export RUSTUDIO_NO_UPDATE_CHECK=1
+exec "\$HERE/$player_name" "\$HERE/$place_name" "\$@"
+EOF
+    cat >"$out/run-offline.sh" <<EOF
+#!/usr/bin/env bash
+set -euo pipefail
+HERE=\$(cd "\$(dirname "\$0")" && pwd)
+export RUSTUDIO_STUDIO_DIR="\$HERE/studio"
+export RUSTUDIO_STUDIO_DOWNLOAD_DIR="\$HERE/studio"
+export RUSTUDIO_CONTENT_DIR="\$HERE/studio/content"
+export RUSTUDIO_CACHE_DIR="\$HERE/cache"
 export RUSTUDIO_OFFLINE=1
 export RUSTUDIO_NO_STUDIO_FETCH=1
 export RUSTUDIO_NO_SESSION=1
 export RUSTUDIO_NO_UPDATE_CHECK=1
 exec "\$HERE/$player_name" "\$HERE/$place_name" "\$@"
 EOF
-    chmod +x "$out/run.sh" "$out/$player_name"
+    chmod +x "$out/run.sh" "$out/run-offline.sh" "$out/$player_name"
 fi
 
 cat >"$out/README.txt" <<EOF
-Offline standalone rustudio player export
+Standalone rustudio player export
 
-Start the game with run.cmd (Windows) or run.sh (Linux/macOS).
-This bundle contains the player, place file, Roblox Studio built-in content,
-and statically discovered Roblox assets and thumbnails in its local cache.
+Run run.cmd (Windows) or run.sh (Linux/macOS) for online-capable play.
+When internet is available, the player can request Roblox assets, avatar
+descriptions and thumbnails at runtime. It may restore an account already
+saved on this computer; no credentials are copied into this game folder.
 
-The launcher enables RUSTUDIO_OFFLINE=1 and points rustudio at the bundled
-Studio content and cache. The player does not download missing Roblox assets,
-thumbnails, fonts, scripts or other Studio content at runtime.
+Run run-offline.cmd or run-offline.sh for strict offline play. It uses only
+the place, bundled Studio content and local cache, and does not restore a
+Roblox session or request network assets. Features that need Roblox web
+services will not work offline unless their data was already bundled.
 
-The exporter resolves asset references found in place properties, literal
-rbxassetid:// and rbxthumb:// references in Lua source, and common numeric
-require/LoadAsset/GetObjects calls. Assets that are private or unavailable
-to this machine must already be in its local rustudio cache; otherwise export
-fails rather than generating a knowingly incomplete package.
+This bundle contains the player, place file, built-in Studio content and all
+statically discovered assets successfully retrieved during export.
+EOF
+if [[ -f "$out/MISSING_ASSETS.txt" ]]; then
+    cat "$out/MISSING_ASSETS.txt" >>"$out/README.txt"
+fi
+cat >>"$out/README.txt" <<EOF
 
-Asset IDs constructed dynamically at runtime, game scripts that call external
-web APIs, and other dependencies not statically discoverable cannot be
-automatically bundled. Such games may need changes to become fully offline.
-Test the exported folder with the network disconnected before distributing it.
-
-This export downloads Roblox-owned built-in content and referenced assets at
-build time. Do not redistribute content unless you have the rights and Roblox's
-terms permit it. No Roblox content files are committed to this repository.
+Dynamic asset IDs and external web API dependencies cannot be fully detected
+or bundled. Online mode may retrieve some at runtime; offline mode cannot.
+Test run-offline with the network disconnected before distributing an offline
+build. Roblox-owned content is downloaded at build time; redistribute it only
+when you have the rights and Roblox's terms permit it. No Roblox content files
+are committed to this repository.
 
 Source code: https://github.com/lowrezstorage-pixel/rustudio
 License: GPL-3.0-only. See the included LICENSE and CREDITS.md files.
 EOF
 
-echo "Offline standalone player exported to: $out"
-echo "Disconnect the network and test $out/run.sh or $out/run.cmd before distribution."
+echo "Standalone player exported to: $out"
+echo "Use run.sh/run.cmd for online play, or run-offline.sh/run-offline.cmd for strict offline play."
