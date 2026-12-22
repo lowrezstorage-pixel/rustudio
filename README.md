@@ -134,8 +134,15 @@ cargo build --release
 - **iOS:** `tools/ios/bundle.sh` builds `rustudio-*-ios.ipa` on macOS with
   Xcode and XcodeGen (`--sim` for the iOS Simulator).
 - **Web:** see [docs/WEB.md](docs/WEB.md) (`wasi-sdk` + `trunk`).
-- **Standalone player:** not included in release downloads; build it with
-  `cargo build -p rustudio-player`.
+- **Standalone export:** run `tools/export-standalone.sh place.rbxl dist/my-game`
+  to build the current-platform `rustudio-player` and package it with a place
+  file and launch script. Run `run.sh` (Linux/macOS) or `run.cmd` (Windows) in
+  the exported folder. The player downloads Roblox Studio's built-in content
+  from Roblox on first launch; cloud-referenced game assets may also need an
+  internet connection and the appropriate Roblox access. Roblox content is
+  deliberately not redistributed in the export.
+- **Standalone player:** build it directly with
+  `cargo build --release -p rustudio-player`.
 
 ### Studio content
 

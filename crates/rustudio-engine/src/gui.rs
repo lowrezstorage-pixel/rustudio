@@ -4339,6 +4339,64 @@ impl Gui {
             || !self.fonts_preparing.is_empty()
     }
 
+    /// Register a stable fallback family for fonts that do not exist locally or
+    /// whose asset download failed. The existing face retry path is retained,
+    /// so a requested face can replace this family if it becomes available.
+    fn missing_font_family(&mut self, ctx: &egui::Context) -> FontFamily {
+        const CACHE_KEY: &str = "<rustudio-missing-font-family>";
+        let family = FontFamily::Name("rbx:missing-font".into());
+
+        if let Some((cached, ready)) = self.fonts.get(CACHE_KEY).map(|(f, r)| (f.clone(), *r)) {
+            if ctx.fonts(|f| f.definitions().families.contains_key(&cached)) {
+                if let Some(entry) = self.fonts.get_mut(CACHE_KEY) {
+                    entry.1 = true;
+                }
+                return cached;
+            }
+            if !ready {
+                self.no_cache = Some("missing font fallback loading");
+                self.face_pending = true;
+                ctx.request_repaint();
+                return FontFamily::Proportional;
+            }
+            // The egui context was reset; register the family again.
+            self.fonts.remove(CACHE_KEY);
+        } else if ctx.fonts(|f| f.definitions().families.contains_key(&family)) {
+            self.fonts.insert(CACHE_KEY.to_string(), (family.clone(), true));
+            return family;
+        }
+
+        let Some(fallbacks) = fallback_fonts_ready(ctx) else {
+            self.no_cache = Some("missing font fallback loading");
+            self.face_pending = true;
+            ctx.request_repaint_after(std::time::Duration::from_millis(100));
+            return FontFamily::Proportional;
+        };
+
+        // Keep the engine's established glyph fallback order: Studio faces,
+        // bundled Arimo/emoji/script fonts, CJK, then available system faces.
+        for (i, bytes) in fallbacks.iter().enumerate() {
+            ctx.add_font(egui::epaint::text::FontInsert::new(
+                &format!("rbx:missing-fallback{i}"),
+                fallback_font_data(bytes),
+                vec![egui::epaint::text::InsertFontFamily {
+                    family: family.clone(),
+                    priority: if i == 0 {
+                        egui::epaint::text::FontPriority::Highest
+                    } else {
+                        egui::epaint::text::FontPriority::Lowest
+                    },
+                }],
+            ));
+        }
+        self.fonts.insert(CACHE_KEY.to_string(), (family, false));
+        text_fonts_changed();
+        self.no_cache = Some("missing font fallback added");
+        self.face_pending = true;
+        ctx.request_repaint();
+        FontFamily::Proportional
+    }
+
     /// Adds every face the document's text objects name, once per
     /// document, so egui rebuilds its glyph atlas once for them instead of
     /// once per face as GUIs first show text in it (each rebuild re-walks
@@ -4391,7 +4449,7 @@ impl Gui {
         // object per frame (60 µs each, most of Place B's GUI walk). A face
         // not here yet is looked for again a second later.
         if !store.allows(&font.0) {
-            return FontFamily::Proportional;
+            return self.missing_font_family(ctx);
         }
         let key = font.clone();
         let lookup = match self.faces.get(&key) {
@@ -4413,13 +4471,12 @@ impl Gui {
                 return FontFamily::Proportional;
             }
             FaceLookup::Missing => {
-                // (looked for again in a second, by `retry_missing_faces`: GUIs
-                // drawn without it are kept until it turns up)
-                return FontFamily::Proportional;
+                // Rechecked by `retry_missing_faces`; a late-arriving face wins.
+                return self.missing_font_family(ctx);
             }
         };
         if !store.allows(&path) {
-            return FontFamily::Proportional;
+            return self.missing_font_family(ctx);
         }
         let reset_gen = FONT_RESET_GEN.load(std::sync::atomic::Ordering::Acquire);
         if self.fonts_reset_gen != reset_gen {
@@ -4441,7 +4498,7 @@ impl Gui {
             return FontFamily::Proportional;
         }
         if self.fonts_failed.contains(&path) {
-            return FontFamily::Proportional;
+            return self.missing_font_family(ctx);
         }
         // Reuse font families already registered on this egui::Context by an
         // earlier Gui (Play restart, plugin widget, multi-window client) without
@@ -4474,7 +4531,7 @@ impl Gui {
                         }
                         Err(std::sync::mpsc::TryRecvError::Disconnected) => {
                             self.fonts_preparing.remove(&path);
-                            return FontFamily::Proportional;
+                            return self.missing_font_family(ctx);
                         }
                     }
                 } else {
@@ -4490,7 +4547,7 @@ impl Gui {
                             // (the next lookup takes the nearest face that is here)
                             self.faces.retain(|_, (l, _)| l.as_path() != Some(path.as_str()));
                             self.fonts_failed.insert(path);
-                            return FontFamily::Proportional;
+                            return self.missing_font_family(ctx);
                         }
                     };
                     let (tx, rx) = std::sync::mpsc::channel();
@@ -4525,7 +4582,7 @@ impl Gui {
                         // (the next lookup takes the nearest face that is here)
                         self.faces.retain(|_, (l, _)| l.as_path() != Some(path.as_str()));
                         self.fonts_failed.insert(path);
-                        return FontFamily::Proportional;
+                        return self.missing_font_family(ctx);
                     }
                 };
                 let ligs = parse_ttf_ligatures(&bytes);
@@ -7903,6 +7960,25 @@ mod ui_fix_tests {
             FaceLookup::Ready("rbxassetid://12187365978".to_string())
         );
         rustudio_core::assets::unregister_generated(&uri);
+    }
+
+    #[test]
+    fn missing_font_family_registers_a_fallback_face() {
+        let ctx = egui::Context::default();
+        let mut gui = Gui::default();
+        let mut out = ctx.run_ui(Default::default(), |ui| {
+            let _ = gui.missing_font_family(ui.ctx());
+        });
+        out.textures_delta.clear();
+        assert!(gui.face_pending, "the queued font should be pending until the next pass");
+
+        let mut second = FontFamily::Proportional;
+        let mut out = ctx.run_ui(Default::default(), |ui| {
+            second = gui.missing_font_family(ui.ctx());
+        });
+        out.textures_delta.clear();
+        assert_eq!(second, FontFamily::Name("rbx:missing-font".into()));
+        assert!(!gui.face_pending);
     }
 
     #[test]
