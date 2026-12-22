@@ -115,6 +115,10 @@ fn run() -> Result<(), String> {
                         }
                     }
                 }
+
+                // Imported RBXM assets can contain their own texture IDs
+                // (SurfaceAppearance, MeshPart, Decal, script and Font props).
+                add_embedded_asset_dependencies(&bytes, &mut queue, &completed, &mut thumbnails);
             }
             Err(e) => missing.push(format!("Asset {}: {e}", asset_label(asset))),
         }
@@ -238,6 +242,47 @@ fn scan_text(
                     break;
                 }
             }
+        }
+    }
+}
+
+/// Scans downloaded XML wrappers and RBXM/RBXMX model assets for further
+/// content references. Binary models must be decoded: their texture IDs are
+/// properties in the embedded DOM, not printable strings in the asset bytes.
+fn add_embedded_asset_dependencies(
+    bytes: &[u8],
+    queue: &mut VecDeque<AssetRef>,
+    visited: &HashSet<AssetRef>,
+    thumbnails: &mut HashSet<String>,
+) {
+    let mut found = HashSet::<AssetRef>::new();
+    if let Ok(text) = std::str::from_utf8(bytes) {
+        scan_text(text, &mut found, thumbnails, false);
+    }
+    if let Ok(dom) = Document::decode(bytes) {
+        for instance in dom.descendants() {
+            for (name, value) in &instance.properties {
+                match value {
+                    Variant::ContentId(content) => scan_text(content.as_str(), &mut found, thumbnails, false),
+                    Variant::Content(content) => {
+                        if let Some(uri) = content.as_uri() {
+                            scan_text(uri, &mut found, thumbnails, false);
+                        }
+                    }
+                    Variant::Font(font) => scan_text(&font.family, &mut found, thumbnails, false),
+                    Variant::String(text) => {
+                        let script = name.as_str() == "Source"
+                            && matches!(instance.class.as_str(), "Script" | "LocalScript" | "ModuleScript");
+                        scan_text(text, &mut found, thumbnails, script);
+                    }
+                    _ => {}
+                }
+            }
+        }
+    }
+    for asset in found {
+        if !visited.contains(&asset) {
+            queue.push_back(asset);
         }
     }
 }
