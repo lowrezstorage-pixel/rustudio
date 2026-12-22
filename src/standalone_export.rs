@@ -53,8 +53,9 @@ impl PlaceContextGuard {
     fn for_document(doc: &Document) -> Self {
         use std::sync::atomic::Ordering;
         let previous = rustudio_account::session::PLACE_CONTEXT.load(Ordering::Relaxed);
-        let place_id = doc.cloud.as_ref().map(|cloud| cloud.place_id).filter(|id| *id != 0).unwrap_or(0);
-        rustudio_account::session::set_place_context(place_id);
+        if let Some(place_id) = doc.cloud.as_ref().map(|cloud| cloud.place_id).filter(|id| *id != 0) {
+            rustudio_account::session::set_place_context(place_id);
+        }
         Self(previous)
     }
 }
