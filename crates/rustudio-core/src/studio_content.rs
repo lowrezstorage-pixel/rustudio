@@ -119,10 +119,13 @@ const BG_INSTALL_RETRY_COOLDOWN: std::time::Duration = std::time::Duration::from
 
 #[cfg(not(target_arch = "wasm32"))]
 pub fn spawn_background_install_if_missing() {
-    fetch_classic_oof_once();
+    // Offline standalone bundles set this before process startup. Check it
+    // before the optional classic death-sound fetch too: no CDN request should
+    // be started by a player exported for offline use.
     if std::env::var_os("RUSTUDIO_NO_STUDIO_FETCH").is_some() {
         return;
     }
+    fetch_classic_oof_once();
     if let Some(root) = crate::default_scripts::studio_dir() {
         // Upgrade older rustudio downloads without replacing the rest of their content.
         let need_vs = !has_view_selector(&root);
