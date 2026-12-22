@@ -1,8 +1,8 @@
-//! Build an offline standalone player bundle from the open Studio document.
+//! Build a single-file contained standalone player from the open Studio place.
 //!
-//! This runs in the editor process so it can reuse the exact signed-in Roblox
-//! account and the already populated asset cache. No credential is written to
-//! the output folder. The player is launched with offline mode enabled.
+//! This runs in the editor process so it can reuse the signed-in Roblox account
+//! and already populated asset cache. The player and its content are packed in
+//! one executable; at runtime bundled assets win and Roblox is an online fallback.
 
 use std::{
     collections::{HashMap, HashSet, VecDeque},
@@ -89,7 +89,7 @@ pub(crate) fn build(
     cached_assets: HashMap<AssetRef, Arc<Vec<u8>>>,
 ) -> Result<String, String> {
     if doc.kind != DocKind::Place {
-        return Err("Offline standalone export requires a place, not a model.".into());
+        return Err("Standalone game export requires a place, not a model.".into());
     }
     check()?;
 
