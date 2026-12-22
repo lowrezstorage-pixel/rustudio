@@ -85,6 +85,8 @@ set "RUSTUDIO_STUDIO_DIR=%HERE%studio"
 set "RUSTUDIO_STUDIO_DOWNLOAD_DIR=%HERE%studio"
 set "RUSTUDIO_CONTENT_DIR=%HERE%studio\content"
 set "RUSTUDIO_CACHE_DIR=%HERE%cache"
+set "RUSTUDIO_OFFLINE="
+set "RUSTUDIO_NO_SESSION="
 set "RUSTUDIO_NO_STUDIO_FETCH=1"
 set "RUSTUDIO_NO_UPDATE_CHECK=1"
 "%HERE%$player_name" "%HERE%$place_name" %*
@@ -111,6 +113,7 @@ export RUSTUDIO_STUDIO_DIR="\$HERE/studio"
 export RUSTUDIO_STUDIO_DOWNLOAD_DIR="\$HERE/studio"
 export RUSTUDIO_CONTENT_DIR="\$HERE/studio/content"
 export RUSTUDIO_CACHE_DIR="\$HERE/cache"
+unset RUSTUDIO_OFFLINE RUSTUDIO_NO_SESSION
 export RUSTUDIO_NO_STUDIO_FETCH=1
 export RUSTUDIO_NO_UPDATE_CHECK=1
 exec "\$HERE/$player_name" "\$HERE/$place_name" "\$@"
