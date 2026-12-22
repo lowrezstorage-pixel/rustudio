@@ -140,8 +140,21 @@ pub(crate) fn build(
     let (asset_refs, thumbnails) = discover_dependencies(doc, &source_studio)?;
     fs::create_dir_all(stage.join("cache/assets")).map_err(|e| e.to_string())?;
     fs::create_dir_all(stage.join("cache/thumbs")).map_err(|e| e.to_string())?;
-    download_assets(&asset_refs, &stage.join("cache"), account.clone(), cached_assets)?;
-    cache_thumbnails(&thumbnails, &stage.join("cache"))?;
+    let mut missing = download_assets(&asset_refs, &stage.join("cache"), account.clone(), cached_assets)?;
+    missing.extend(cache_thumbnails(&thumbnails, &stage.join("cache"))?);
+    if !missing.is_empty() {
+        let mut report = String::from(
+            "Some Roblox assets or thumbnails could not be retrieved while building this game.\n\
+            The game bundle was still created; affected content may be unavailable at runtime.\n\n"
+        );
+        for entry in &missing {
+            report.push_str("- ");
+            report.push_str(entry);
+            report.push('\n');
+        }
+        fs::write(stage.join("MISSING_ASSETS.txt"), report)
+            .map_err(|e| format!("Writing missing-asset report: {e}"))?;
+    }
 
     fs::write(stage.join("LICENSE"), include_str!("../LICENSE"))
         .map_err(|e| format!("Writing LICENSE: {e}"))?;
@@ -161,11 +174,17 @@ pub(crate) fn build(
 
     fs::rename(&stage, destination)
         .map_err(|e| format!("Publishing export folder {}: {e}", destination.display()))?;
+    let skipped_note = if missing.is_empty() {
+        "no missing assets or thumbnails".to_string()
+    } else {
+        format!("{} reference(s) skipped; see MISSING_ASSETS.txt", missing.len())
+    };
     Ok(format!(
-        "Offline standalone game exported to {} ({} cloud assets, {} thumbnails).",
+        "Standalone game exported to {} ({} cloud asset references, {} thumbnails; {}).",
         destination.display(),
         asset_refs.len(),
-        thumbnails.len()
+        thumbnails.len(),
+        skipped_note
     ))
 }
 
@@ -371,7 +390,7 @@ fn download_assets(
     cache_root: &Path,
     account: Option<SharedClient>,
     cached_assets: HashMap<AssetRef, Arc<Vec<u8>>>,
-) -> Result<(), String> {
+) -> Result<Vec<String>, String> {
     let mut store = AssetStore::default();
     store.set_client(account);
     let mut queue: VecDeque<AssetRef> = references.iter().copied().collect();
@@ -458,27 +477,7 @@ fn download_assets(
         }
     }
 
-    if !errors.is_empty() {
-        let signed_in = assets::signed_in();
-        let mut message = format!(
-            "{} referenced asset(s) could not be bundled. The output was not published.",
-            errors.len()
-        );
-        if !signed_in {
-            message.push_str(" Sign in to Roblox using an account that can access this experience's private assets, then try again.");
-        } else {
-            message.push_str(" Check that the active Roblox account has access to the place and its linked assets.");
-        }
-        for error in errors.iter().take(20) {
-            message.push_str("\n  ");
-            message.push_str(error);
-        }
-        if errors.len() > 20 {
-            message.push_str(&format!("\n  …and {} more", errors.len() - 20));
-        }
-        return Err(message);
-    }
-    Ok(())
+    Ok(errors)
 }
 
 fn save_asset(cache_root: &Path, asset: AssetRef, bytes: &[u8]) -> Result<(), String> {
@@ -525,19 +524,25 @@ fn add_embedded_asset_dependencies(
     }
 }
 
-fn cache_thumbnails(references: &[String], cache_root: &Path) -> Result<(), String> {
+fn cache_thumbnails(references: &[String], cache_root: &Path) -> Result<Vec<String>, String> {
     let out = cache_root.join("thumbs");
     fs::create_dir_all(&out).map_err(|e| e.to_string())?;
+    let mut missing = Vec::new();
     for (index, uri) in references.iter().enumerate() {
         check()?;
-        if uri.starts_with("rbxthumb://") {
-            cache_rbxthumb(uri, &out)?;
+        let result = if uri.starts_with("rbxthumb://") {
+            cache_rbxthumb(uri, &out)
         } else if is_rbxcdn_url(uri) {
-            cache_cdn_image(uri, &out)?;
+            cache_cdn_image(uri, &out)
+        } else {
+            Ok(())
+        };
+        if let Err(error) = result {
+            missing.push(format!("Thumbnail {uri}: {error}"));
         }
         item("Collecting thumbnails", uri, index + 1, references.len());
     }
-    Ok(())
+    Ok(missing)
 }
 
 fn is_rbxcdn_url(uri: &str) -> bool {
@@ -670,7 +675,17 @@ fn download_rbxthumb(kind: &str, id: u64, width: u32, height: u32) -> Result<Vec
 fn write_launchers(root: &Path) -> Result<(), String> {
     #[cfg(windows)]
     {
-        let cmd = r#"@echo off
+        let online = r#"@echo off
+set "HERE=%~dp0"
+set "RUSTUDIO_STUDIO_DIR=%HERE%studio"
+set "RUSTUDIO_STUDIO_DOWNLOAD_DIR=%HERE%studio"
+set "RUSTUDIO_CONTENT_DIR=%HERE%studio\content"
+set "RUSTUDIO_CACHE_DIR=%HERE%cache"
+set "RUSTUDIO_NO_STUDIO_FETCH=1"
+set "RUSTUDIO_NO_UPDATE_CHECK=1"
+"%HERE%rustudio-player.exe" "%HERE%place.rbxl" %*
+"#;
+        let offline = r#"@echo off
 set "HERE=%~dp0"
 set "RUSTUDIO_STUDIO_DIR=%HERE%studio"
 set "RUSTUDIO_STUDIO_DOWNLOAD_DIR=%HERE%studio"
@@ -682,11 +697,23 @@ set "RUSTUDIO_NO_SESSION=1"
 set "RUSTUDIO_NO_UPDATE_CHECK=1"
 "%HERE%rustudio-player.exe" "%HERE%place.rbxl" %*
 "#;
-        fs::write(root.join("run.cmd"), cmd).map_err(|e| e.to_string())?;
+        fs::write(root.join("run.cmd"), online).map_err(|e| e.to_string())?;
+        fs::write(root.join("run-offline.cmd"), offline).map_err(|e| e.to_string())?;
     }
     #[cfg(not(windows))]
     {
-        let shell = r#"#!/usr/bin/env bash
+        let online = r#"#!/usr/bin/env bash
+set -euo pipefail
+HERE=$(cd "$(dirname "$0")" && pwd)
+export RUSTUDIO_STUDIO_DIR="$HERE/studio"
+export RUSTUDIO_STUDIO_DOWNLOAD_DIR="$HERE/studio"
+export RUSTUDIO_CONTENT_DIR="$HERE/studio/content"
+export RUSTUDIO_CACHE_DIR="$HERE/cache"
+export RUSTUDIO_NO_STUDIO_FETCH=1
+export RUSTUDIO_NO_UPDATE_CHECK=1
+exec "$HERE/rustudio-player" "$HERE/place.rbxl" "$@"
+"#;
+        let offline = r#"#!/usr/bin/env bash
 set -euo pipefail
 HERE=$(cd "$(dirname "$0")" && pwd)
 export RUSTUDIO_STUDIO_DIR="$HERE/studio"
@@ -699,12 +726,16 @@ export RUSTUDIO_NO_SESSION=1
 export RUSTUDIO_NO_UPDATE_CHECK=1
 exec "$HERE/rustudio-player" "$HERE/place.rbxl" "$@"
 "#;
-        let path = root.join("run.sh");
-        fs::write(&path, shell).map_err(|e| e.to_string())?;
+        let online_path = root.join("run.sh");
+        let offline_path = root.join("run-offline.sh");
+        fs::write(&online_path, online).map_err(|e| e.to_string())?;
+        fs::write(&offline_path, offline).map_err(|e| e.to_string())?;
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
-            fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).map_err(|e| e.to_string())?;
+            let permissions = fs::Permissions::from_mode(0o755);
+            fs::set_permissions(&online_path, permissions.clone()).map_err(|e| e.to_string())?;
+            fs::set_permissions(&offline_path, permissions).map_err(|e| e.to_string())?;
         }
     }
     Ok(())
@@ -712,36 +743,40 @@ exec "$HERE/rustudio-player" "$HERE/place.rbxl" "$@"
 
 fn write_readme(root: &Path, authenticated: bool) -> Result<(), String> {
     let account_note = if authenticated {
-        "Assets were resolved using the Roblox account that was signed in to Studio when this export started."
+        "Build-time asset collection used the Roblox account signed in to Studio."
     } else {
-        "No Roblox account was signed in when this export started; only publicly accessible or locally cached assets could be resolved."
+        "No Roblox account was signed in to Studio during build-time asset collection; only public or cached assets could be bundled."
     };
-    let launcher = if cfg!(windows) { "run.cmd" } else { "run.sh" };
+    let (online, offline) = if cfg!(windows) { ("run.cmd", "run-offline.cmd") } else { ("run.sh", "run-offline.sh") };
     let text = format!(
-        r#"Offline standalone rustudio player export
+        r#"Standalone rustudio player export
 
-Run {launcher} to start the game.
-This bundle contains the place, player, required Studio content, and the
-statically discovered Roblox assets/thumbnails in a local cache.
+Run {online} to start with online support. When internet is available, the player
+can request Roblox assets, avatar descriptions and thumbnails at runtime. It
+may restore an account already saved on this computer; no account credentials
+are copied into this game folder.
 
+Run {offline} for strict offline play. It uses only the place, bundled Studio
+content and bundled cache; it does not restore a Roblox session or request
+network assets. Features that need Roblox web services will not work in this
+mode unless their data was already bundled.
+
+This bundle contains the place, player, required Studio content and every
+statically discovered asset that was successfully retrieved during export.
 {account_note}
-
-The launcher sets RUSTUDIO_OFFLINE=1 and points Studio/content/cache paths
-at this folder. The player does not download Roblox assets or built-in Studio
-content at runtime. The export process may use your currently signed-in Roblox
-account to resolve assets that the account can access; credentials are never
-copied into this folder.
+If MISSING_ASSETS.txt is present, it lists references that could not be
+retrieved. The game bundle is still usable, but affected content may be absent.
 
 The exporter scans place properties, literal asset/thumbnail references in
-place and bundled Studio Lua scripts, and common numeric require/LoadAsset/
-GetObjects calls. It follows material texture-pack dependencies. Asset IDs
-assembled dynamically at runtime, unknown external web API dependencies, and
-other runtime-generated references cannot be bundled automatically. Private
-assets the current account cannot access cause the export to fail.
+place and bundled Studio Lua scripts, common numeric require/LoadAsset/
+GetObjects calls and material texture-pack dependencies. Asset IDs assembled
+dynamically at runtime, unknown external web API dependencies and other
+runtime-generated references cannot be bundled automatically. Online mode
+may retrieve some of these at runtime; offline mode cannot.
 
-Test the exported folder with the network disconnected before distributing
-it. This export downloads Roblox-owned content at build time. Do not
-redistribute it unless you have the rights and Roblox's terms permit it.
+This export downloads Roblox-owned content at build time. Do not redistribute
+it unless you have the rights and Roblox's terms permit it. Test run-offline
+with the network disconnected before distributing an offline build.
 
 Source: https://github.com/lowrezstorage-pixel/rustudio
 License: GPL-3.0-only. See LICENSE and CREDITS.md.
