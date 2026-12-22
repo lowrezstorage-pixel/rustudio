@@ -266,7 +266,9 @@ impl PlayerApp {
         // advance only on rendered frames, so this throttles both together.
         if rustudio_engine::runtime::THROTTLE_FRAMERATE.load(std::sync::atomic::Ordering::Relaxed) {
             ctx.request_repaint_after(std::time::Duration::from_secs_f32(1.0 / rustudio_core::mech::APP_THROTTLE_FPS));
-        } else if let Some(fps) = rustudio_core::rustudio_settings::fps_limit() {
+        } else if self.run.bench.is_none() && self.run.screenshot.is_none()
+            && let Some(fps) = rustudio_core::rustudio_settings::fps_limit()
+        {
             ctx.request_repaint_after(std::time::Duration::from_secs_f32(1.0 / fps.max(1.0)));
         } else {
             ctx.request_repaint();
