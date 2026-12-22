@@ -27,6 +27,8 @@ pub enum Purpose {
     /// The selection when the dialog opened.
     SaveSelection { selection: Vec<Ref>, document: u64 },
     ExportBundle { selection: Vec<Ref>, document: u64 },
+    /// File > Build Offline Standalone Game: folder selected for the open place.
+    ExportStandalone { document: u64 },
     ExportObj { selection: Vec<Ref>, document: u64 },
     ExportGltf { selection: Vec<Ref>, document: u64 },
     /// Explorer > Save / Export > Export Audio/Image/Mesh/Animation raw file.
