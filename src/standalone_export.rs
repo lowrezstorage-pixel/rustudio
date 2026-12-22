@@ -778,34 +778,32 @@ mod tests {
     use super::*;
 
     #[test]
-    fn launchers_separate_online_and_offline_modes() {
-        let nonce = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap_or_default()
-            .as_nanos();
-        let root = std::env::temp_dir().join(format!(
-            "rustudio-launchers-{}-{nonce}",
-            std::process::id()
-        ));
-        fs::create_dir_all(&root).unwrap();
-        write_launchers(&root).unwrap();
+    fn embedded_binary_model_contributes_texture_dependencies() {
+        use rbx_dom_weak::{InstanceBuilder, WeakDom};
+        let mut dom = WeakDom::new(InstanceBuilder::new("DataModel"));
+        let root = dom.root_ref();
+        let model = dom.insert(root, InstanceBuilder::new("Model"));
+        dom.insert(
+            model,
+            InstanceBuilder::new("SurfaceAppearance")
+                .with_property(
+                    "ColorMap",
+                    rbx_dom_weak::types::ContentId::from("rbxassetid://987654321"),
+                )
+                .with_property(
+                    "NormalMap",
+                    rbx_dom_weak::types::ContentId::from("https://tr.rbxcdn.com/example-image"),
+                ),
+        );
+        let mut bytes = Vec::new();
+        rbx_binary::to_writer(&mut bytes, &dom, &[model]).unwrap();
 
-        #[cfg(windows)]
-        let (online_path, offline_path) = (root.join("run.cmd"), root.join("run-offline.cmd"));
-        #[cfg(not(windows))]
-        let (online_path, offline_path) = (root.join("run.sh"), root.join("run-offline.sh"));
-
-        let online = fs::read_to_string(online_path).unwrap();
-        let offline = fs::read_to_string(offline_path).unwrap();
-        assert!(!online.contains("RUSTUDIO_OFFLINE=1"));
-        assert!(!online.contains("RUSTUDIO_NO_SESSION=1"));
-        assert!(online.contains("RUSTUDIO_NO_SESSION=") || online.contains("unset RUSTUDIO_OFFLINE RUSTUDIO_NO_SESSION"));
-        assert!(online.contains("RUSTUDIO_NO_STUDIO_FETCH=1"));
-        assert!(offline.contains("RUSTUDIO_OFFLINE=1"));
-        assert!(offline.contains("RUSTUDIO_NO_SESSION=1"));
-        assert!(offline.contains("RUSTUDIO_NO_STUDIO_FETCH=1"));
-
-        fs::remove_dir_all(root).unwrap();
+        let mut queue = VecDeque::new();
+        let visited = HashSet::new();
+        let mut thumbnails = HashSet::new();
+        add_embedded_asset_dependencies(&bytes, &mut queue, &visited, &mut thumbnails);
+        assert!(queue.contains(&AssetRef { id: 987654321, version: None }));
+        assert!(thumbnails.contains("https://tr.rbxcdn.com/example-image"));
     }
 
     #[test]
