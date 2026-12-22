@@ -25,7 +25,9 @@ if [[ $# -eq 2 ]]; then
 else
     name=$(basename "${place%.*}")
     out="$PWD/$name"
-    [[ "$(uname -s)" == MINGW* || "$(uname -s)" == MSYS* || "$(uname -s)" == CYGWIN* ]] && out="$out.exe"
+    case "$(uname -s)" in
+        MINGW*|MSYS*|CYGWIN*) out="$out.exe" ;;
+    esac
 fi
 [[ "$out" = /* ]] || out="$PWD/$out"
 out_dir=$(dirname "$out")
