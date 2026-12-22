@@ -2752,7 +2752,15 @@ impl Editor {
     fn start_export(&mut self, selection: Vec<Ref>, path: PathBuf, format: crate::export_progress::Format) {
         let Some(ctx) = self.dialogs.ctx.clone() else { self.error("Export UI context unavailable"); return; };
         let account = self.game.account.shared_client();
-        if let Err(e) = self.export_jobs.start(&self.game.doc, selection, path, format, ctx, account) { self.error(e); }
+        #[cfg(not(any(target_arch = "wasm32", target_os = "ios", target_os = "android")))]
+        let cached_assets = if matches!(format, crate::export_progress::Format::Standalone) {
+            self.game.assets.memory_snapshot()
+        } else {
+            Default::default()
+        };
+        #[cfg(any(target_arch = "wasm32", target_os = "ios", target_os = "android"))]
+        let cached_assets = Default::default();
+        if let Err(e) = self.export_jobs.start(&self.game.doc, selection, path, format, ctx, account, cached_assets) { self.error(e); }
     }
 
     pub fn save_selection(&mut self) {
