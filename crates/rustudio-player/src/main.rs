@@ -8,6 +8,7 @@ fn main() -> eframe::Result<()> {
 
     // A contained game is one executable with its bundle appended. Extract
     // to a temp cache before the player creates its DataModel or asset stores.
+    #[cfg(not(target_arch = "wasm32"))]
     let contained = match rustudio_core::contained::extract_current_executable() {
         Ok(root) => root,
         Err(error) => {
@@ -15,6 +16,8 @@ fn main() -> eframe::Result<()> {
             std::process::exit(1);
         }
     };
+    #[cfg(target_arch = "wasm32")]
+    let contained: Option<std::path::PathBuf> = None;
     if let Some(root) = contained {
         std::env::set_var("RUSTUDIO_STUDIO_DIR", root.join("studio"));
         std::env::set_var("RUSTUDIO_STUDIO_DOWNLOAD_DIR", root.join("studio"));
