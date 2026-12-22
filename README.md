@@ -135,7 +135,7 @@ cargo build --release
   Xcode and XcodeGen (`--sim` for the iOS Simulator).
 - **Web:** see [docs/WEB.md](docs/WEB.md) (`wasi-sdk` + `trunk`).
 - **Standalone game export:** from the Studio GUI, open a place and choose
-  **File → Build Offline Standalone Game…**. The builder reuses assets already
+  **File → Build Standalone Game…**. The builder reuses assets already
   loaded in the editor, then tries to retrieve missing statically discoverable
   references with the Roblox account signed in to Studio. References it cannot
   retrieve no longer abort the export; they are listed in
