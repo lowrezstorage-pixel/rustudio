@@ -74,6 +74,14 @@ impl Drop for RemoveOnDrop {
     }
 }
 
+struct RemoveFileOnDrop(PathBuf);
+
+impl Drop for RemoveFileOnDrop {
+    fn drop(&mut self) {
+        let _ = fs::remove_file(&self.0);
+    }
+}
+
 pub(crate) fn build(
     doc: &Document,
     destination: &Path,
@@ -89,7 +97,7 @@ pub(crate) fn build(
     fs::create_dir_all(parent).map_err(|e| format!("{}: {e}", parent.display()))?;
     if destination.exists() {
         return Err(format!(
-            "The export folder already exists: {}. Choose a new folder and try again.",
+            "The standalone executable already exists: {}. Choose another name and try again.",
             destination.display()
         ));
     }
@@ -118,16 +126,6 @@ pub(crate) fn build(
     saved.save_to(&place_path)?;
 
     let player = player_binary()?;
-    fs::copy(&player, stage.join(if cfg!(windows) { "rustudio-player.exe" } else { "rustudio-player" }))
-        .map_err(|e| format!("Copying {}: {e}", player.display()))?;
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        let player_copy = stage.join("rustudio-player");
-        let mut permissions = fs::metadata(&player_copy).map_err(|e| e.to_string())?.permissions();
-        permissions.set_mode(0o755);
-        fs::set_permissions(player_copy, permissions).map_err(|e| e.to_string())?;
-    }
 
     let source_studio = prepare_studio_content(&stage.join("studio"))?;
     let authenticated = account.is_some();
@@ -179,23 +177,37 @@ pub(crate) fn build(
             .map_err(|e| format!("Copying {}: {e}", api_dump.display()))?;
     }
 
-    write_launchers(&stage)?;
-    write_readme(&stage, authenticated)?;
+    write_readme(&stage, authenticated, missing.len())?;
     check()?;
     drop(context);
 
-    fs::rename(&stage, destination)
-        .map_err(|e| format!("Publishing export folder {}: {e}", destination.display()))?;
+    // Pack all game data behind the player image so the distributed game is
+    // one executable with no adjacent Studio/cache folders or launch scripts.
+    let leaf = destination.file_name().unwrap_or_default().to_string_lossy();
+    let packed = parent.join(format!(
+        ".{leaf}.rustudio-contained-{}-{}.tmp",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_nanos()
+    ));
+    let _packed_cleanup = RemoveFileOnDrop(packed.clone());
+    rustudio_core::contained::write_single_file_executable(&player, &stage, &packed)?;
+    check()?;
+    fs::rename(&packed, destination)
+        .map_err(|e| format!("Publishing standalone executable {}: {e}", destination.display()))?;
+
     let skipped_note = if missing.is_empty() {
         "no missing assets or thumbnails".to_string()
     } else {
-        format!("{} reference(s) skipped; see MISSING_ASSETS.txt", missing.len())
+        format!("{} reference(s) skipped; see embedded README.txt", missing.len())
     };
     Ok(format!(
-        "Standalone game exported to {} ({} cloud asset references, {} thumbnails; {}).",
+        "Contained standalone game exported to {} ({} cloud asset references, {} thumbnails; {}).",
         destination.display(),
         asset_refs.len(),
-        thumbnails.len(),
+        thumbnail_list.len(),
         skipped_note
     ))
 }
@@ -715,114 +727,44 @@ fn download_rbxthumb(kind: &str, id: u64, width: u32, height: u32) -> Result<Vec
     Err("thumbnail did not become ready".into())
 }
 
-fn write_launchers(root: &Path) -> Result<(), String> {
-    #[cfg(windows)]
-    {
-        let online = r#"@echo off
-set "HERE=%~dp0"
-set "RUSTUDIO_STUDIO_DIR=%HERE%studio"
-set "RUSTUDIO_STUDIO_DOWNLOAD_DIR=%HERE%studio"
-set "RUSTUDIO_CONTENT_DIR=%HERE%studio\content"
-set "RUSTUDIO_CACHE_DIR=%HERE%cache"
-set "RUSTUDIO_OFFLINE="
-set "RUSTUDIO_NO_SESSION="
-set "RUSTUDIO_NO_STUDIO_FETCH=1"
-set "RUSTUDIO_NO_UPDATE_CHECK=1"
-"%HERE%rustudio-player.exe" "%HERE%place.rbxl" %*
-"#;
-        let offline = r#"@echo off
-set "HERE=%~dp0"
-set "RUSTUDIO_STUDIO_DIR=%HERE%studio"
-set "RUSTUDIO_STUDIO_DOWNLOAD_DIR=%HERE%studio"
-set "RUSTUDIO_CONTENT_DIR=%HERE%studio\content"
-set "RUSTUDIO_CACHE_DIR=%HERE%cache"
-set "RUSTUDIO_OFFLINE=1"
-set "RUSTUDIO_NO_STUDIO_FETCH=1"
-set "RUSTUDIO_NO_SESSION=1"
-set "RUSTUDIO_NO_UPDATE_CHECK=1"
-"%HERE%rustudio-player.exe" "%HERE%place.rbxl" %*
-"#;
-        fs::write(root.join("run.cmd"), online).map_err(|e| e.to_string())?;
-        fs::write(root.join("run-offline.cmd"), offline).map_err(|e| e.to_string())?;
-    }
-    #[cfg(not(windows))]
-    {
-        let online = r#"#!/usr/bin/env bash
-set -euo pipefail
-HERE=$(cd "$(dirname "$0")" && pwd)
-export RUSTUDIO_STUDIO_DIR="$HERE/studio"
-export RUSTUDIO_STUDIO_DOWNLOAD_DIR="$HERE/studio"
-export RUSTUDIO_CONTENT_DIR="$HERE/studio/content"
-export RUSTUDIO_CACHE_DIR="$HERE/cache"
-unset RUSTUDIO_OFFLINE RUSTUDIO_NO_SESSION
-export RUSTUDIO_NO_STUDIO_FETCH=1
-export RUSTUDIO_NO_UPDATE_CHECK=1
-exec "$HERE/rustudio-player" "$HERE/place.rbxl" "$@"
-"#;
-        let offline = r#"#!/usr/bin/env bash
-set -euo pipefail
-HERE=$(cd "$(dirname "$0")" && pwd)
-export RUSTUDIO_STUDIO_DIR="$HERE/studio"
-export RUSTUDIO_STUDIO_DOWNLOAD_DIR="$HERE/studio"
-export RUSTUDIO_CONTENT_DIR="$HERE/studio/content"
-export RUSTUDIO_CACHE_DIR="$HERE/cache"
-export RUSTUDIO_OFFLINE=1
-export RUSTUDIO_NO_STUDIO_FETCH=1
-export RUSTUDIO_NO_SESSION=1
-export RUSTUDIO_NO_UPDATE_CHECK=1
-exec "$HERE/rustudio-player" "$HERE/place.rbxl" "$@"
-"#;
-        let online_path = root.join("run.sh");
-        let offline_path = root.join("run-offline.sh");
-        fs::write(&online_path, online).map_err(|e| e.to_string())?;
-        fs::write(&offline_path, offline).map_err(|e| e.to_string())?;
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            let permissions = fs::Permissions::from_mode(0o755);
-            fs::set_permissions(&online_path, permissions.clone()).map_err(|e| e.to_string())?;
-            fs::set_permissions(&offline_path, permissions).map_err(|e| e.to_string())?;
-        }
-    }
-    Ok(())
-}
-
-fn write_readme(root: &Path, authenticated: bool) -> Result<(), String> {
+fn write_readme(root: &Path, authenticated: bool, missing_count: usize) -> Result<(), String> {
     let account_note = if authenticated {
-        "Build-time asset collection used the Roblox account signed in to Studio."
+        "Build-time dependency collection used the Roblox account signed in to Studio."
     } else {
-        "No Roblox account was signed in to Studio during build-time asset collection; only public or cached assets could be bundled."
+        "No Roblox account was signed in to Studio during build-time dependency collection; only public or cached assets could be bundled."
     };
-    let (online, offline) = if cfg!(windows) { ("run.cmd", "run-offline.cmd") } else { ("run.sh", "run-offline.sh") };
+    let missing_note = if missing_count == 0 {
+        "All statically discovered asset and thumbnail references were bundled."
+    } else {
+        "Some assets or thumbnails could not be retrieved. The missing references are listed in MISSING_ASSETS.txt."
+    };
     let text = format!(
-        r#"Standalone rustudio player export
+        r#"Contained rustudio standalone game
 
-Run {online} to start with online support. When internet is available, the player
-can request Roblox assets, avatar descriptions and thumbnails at runtime. It
-may restore an account already saved on this computer; no account credentials
-are copied into this game folder.
+This executable contains the game place, rustudio player, Roblox Studio
+built-in content and all successfully retrieved static asset dependencies.
+No extra files or folders are required beside the executable.
 
-Run {offline} for strict offline play. It uses only the place, bundled Studio
-content and bundled cache; it does not restore a Roblox session or request
-network assets. Features that need Roblox web services will not work in this
-mode unless their data was already bundled.
+The runtime always checks the bundled/local cache first. When a dependency
+isn't present there, it can request the missing Roblox asset, thumbnail or
+avatar data online when a network connection is available. It may restore a
+Roblox account already saved on the computer running the game. Roblox account
+credentials from the Studio build machine are never copied into this file.
 
-This bundle contains the place, player, required Studio content and every
-statically discovered asset that was successfully retrieved during export.
 {account_note}
-If MISSING_ASSETS.txt is present, it lists references that could not be
-retrieved. The game bundle is still usable, but affected content may be absent.
+{missing_note}
 
-The exporter scans place properties, literal asset/thumbnail references in
-place and bundled Studio Lua scripts, common numeric require/LoadAsset/
-GetObjects calls and material texture-pack dependencies. Asset IDs assembled
-dynamically at runtime, unknown external web API dependencies and other
-runtime-generated references cannot be bundled automatically. Online mode
-may retrieve some of these at runtime; offline mode cannot.
+Dynamically constructed asset IDs, runtime-generated references and arbitrary
+external web API dependencies cannot be guaranteed to work without a network.
+Online fallback can retrieve supported Roblox resources when possible; game
+scripts that call their own third-party services still require those services.
 
-This export downloads Roblox-owned content at build time. Do not redistribute
-it unless you have the rights and Roblox's terms permit it. Test run-offline
-with the network disconnected before distributing an offline build.
+The contained executable extracts its bundled files to a temporary cache on
+first launch. Subsequent launches reuse that extracted cache for this exact
+executable. The cache can be deleted safely; it will be recreated next time.
+
+Roblox-owned content is downloaded at build time. Do not redistribute it
+unless you have the rights and Roblox's terms permit it.
 
 Source: https://github.com/lowrezstorage-pixel/rustudio
 License: GPL-3.0-only. See LICENSE and CREDITS.md.
