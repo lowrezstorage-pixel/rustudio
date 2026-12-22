@@ -577,6 +577,10 @@ pub fn run() -> eframe::Result<()> {
     }
     rustudio_core::load_trace::init();
     rustudio_core::crash::install();
+    // The editor installs this content itself. The standalone player must do
+    // the same so places opened on a clean machine get Studio fonts, default
+    // character scripts, textures and sounds without needing the editor.
+    rustudio_core::studio_content::spawn_background_install_if_missing();
     let _ = rustudio_engine::runtime::process_start();
     rustudio_engine::runtime::luau_flags();
     rustudio_render::matpack::init_from_env();
