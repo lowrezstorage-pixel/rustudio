@@ -5,12 +5,15 @@ set -eu
 repo=$(CDPATH= cd -- "$(dirname -- "$0")/../.." && pwd)
 [ "$#" = 2 ] || { echo "usage: $0 BINARY OUTPUT.tar.gz" >&2; exit 1; }
 [ -x "$1" ] || { echo "not executable: $1" >&2; exit 1; }
+player="$(dirname "$1")/rustudio-player"
+[ -x "$player" ] || { echo "standalone player executable missing: $player" >&2; exit 1; }
 temp=$(mktemp -d)
 name=$(basename "$2" .tar.gz)
 stage="$temp/$name"
 mkdir -p "$stage"
 trap 'rm -rf "$temp"' EXIT HUP INT TERM
 install -m 755 "$1" "$stage/rustudio"
+install -m 755 "$player" "$stage/rustudio-player"
 install -m 755 "$repo/install.sh" "$stage/install.sh"
 cp "$repo/api-dump.json" "$repo/README.md" "$stage/"
 for license in "$repo"/LICENSE*; do
