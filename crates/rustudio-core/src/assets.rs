@@ -4106,6 +4106,15 @@ impl AssetStore {
         self.memory_bytes
     }
 
+    /// A cheap snapshot of requested assets already loaded by the editor.
+    /// The Arcs keep the bytes alive for an export worker without copying
+    /// their contents or holding the live AssetStore across threads.
+    pub fn memory_snapshot(&self, assets: &[AssetRef]) -> HashMap<AssetRef, Arc<Vec<u8>>> {
+        assets.iter().filter_map(|asset| {
+            self.memory.get(asset).map(|bytes| (*asset, bytes.clone()))
+        }).collect()
+    }
+
     fn insert_memory(&mut self, a: AssetRef, b: Arc<Vec<u8>>) {
         #[cfg(any(target_os = "ios", target_os = "android"))]
         {

@@ -64,7 +64,7 @@ refresh() {
 
 if [ "$uninstall" = 1 ]; then
     rm -f "$bindir/rustudio" "$appdir/rustudio.desktop"
-    rm -f "$libdir/rustudio" "$libdir/api-dump.json"
+    rm -f "$libdir/rustudio" "$libdir/rustudio-player" "$libdir/api-dump.json"
     rm -rf "$libdir/plugins"
     rmdir "$libdir" 2>/dev/null || true
     for s in $sizes; do rm -f "$icondir/${s}x${s}/apps/rustudio.png"; done
@@ -81,7 +81,7 @@ if [ "$build" = 1 ]; then
         echo "cargo not found: install stable Rust (https://rustup.rs) and try again" >&2
         exit 1
     fi
-    (cd "$repo" && "$cargo" build --release --locked --bin rustudio)
+    (cd "$repo" && "$cargo" build --release --locked --bin rustudio --bin rustudio-player)
 fi
 
 target=${CARGO_TARGET_DIR:-target}
@@ -95,12 +95,20 @@ if [ ! -x "$bin" ]; then
     echo "no build found at $bin (run without --no-build)" >&2
     exit 1
 fi
+player="$target/release/rustudio-player"
+[ ! -f "$repo/rustudio-player" ] || player="$repo/rustudio-player"
+if [ ! -x "$player" ]; then
+    echo "no standalone player found at $player (build with --bin rustudio-player)" >&2
+    exit 1
+fi
 
 # The binary and the API dump it reads at runtime live together, so the
 # install keeps working after this folder is moved or deleted.
 mkdir -p "$bindir" "$libdir" "$appdir"
 install -m 755 "$bin" "$libdir/rustudio.new"
 mv -f "$libdir/rustudio.new" "$libdir/rustudio"
+install -m 755 "$player" "$libdir/rustudio-player.new"
+mv -f "$libdir/rustudio-player.new" "$libdir/rustudio-player"
 install -m 644 "$repo/api-dump.json" "$libdir/api-dump.json"
 rm -rf "$libdir/plugins"
 if [ -d "$repo/plugins" ]; then

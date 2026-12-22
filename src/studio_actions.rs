@@ -157,6 +157,8 @@ impl Editor {
                 || self.game.doc.cloud.as_ref().is_some_and(|o| o.place_id != 0)), None),
             "import_model" => (true, None),
             "export_obj" | "export_gltf" | "export_bundle" => (edit && sel, None),
+            #[cfg(not(any(target_arch = "wasm32", target_os = "ios", target_os = "android")))]
+            "export_standalone" => (edit && self.game.doc.kind == rustudio_core::doc::DocKind::Place, None),
             "import_3d" => {
                 if self.builtin_tools.plugins_enabled {
                     let (on, chk) = self.builtin_button_state("AssetImporter", Some("Mesh Importer"), Some("Import"));
@@ -598,6 +600,8 @@ impl Editor {
             "import_model" => self.insert_from_file(),
             "export_obj" => self.export_obj_selection(),
             "export_bundle" => self.export_bundle(),
+            #[cfg(not(any(target_arch = "wasm32", target_os = "ios", target_os = "android")))]
+            "export_standalone" => self.export_standalone(),
             "export_gltf" => self.export_gltf_selection(),
             "import_3d" => {
                 let (plugin_ready, _) = if self.builtin_tools.plugins_enabled {

@@ -1,6 +1,6 @@
 //! Native editor export jobs. The DOM snapshot preserves instance references;
 //! no live document, VM or GPU state is handed to the worker.
-use std::{cell::RefCell, fs::{self, OpenOptions}, io::{self, Write}, path::{Path, PathBuf}, sync::{Arc, atomic::{AtomicBool, AtomicU64, Ordering}, mpsc}, time::{Duration, Instant}};
+use std::{cell::RefCell, collections::HashMap, fs::{self, OpenOptions}, io::{self, Write}, path::{Path, PathBuf}, sync::{Arc, atomic::{AtomicBool, AtomicU64, Ordering}, mpsc}, time::{Duration, Instant}};
 use egui::{Align, Align2, Color32, CornerRadius, Frame, Id, Layout, Margin, Order, RichText, Sense, Shadow, Stroke, Vec2, vec2};
 use rbx_dom_weak::types::Ref;
 use rustudio_core::doc::Document;
@@ -13,9 +13,25 @@ const AUTO_DISMISS: Duration = Duration::from_secs(5);
 const CHUNK: usize = 64 * 1024;
 
 #[derive(Clone, Copy)]
-pub(crate) enum Format { Obj, Gltf, Roblox, Bundle }
+pub(crate) enum Format {
+    Obj,
+    Gltf,
+    Roblox,
+    Bundle,
+    #[cfg(not(any(target_os = "ios", target_os = "android")))]
+    Standalone,
+}
 impl Format {
-    fn label(self) -> &'static str { match self { Self::Obj => "OBJ", Self::Gltf => "glTF / GLB", Self::Roblox => "Roblox model", Self::Bundle => "Model and assets" } }
+    fn label(self) -> &'static str {
+        match self {
+            Self::Obj => "OBJ",
+            Self::Gltf => "glTF / GLB",
+            Self::Roblox => "Roblox model",
+            Self::Bundle => "Model and assets",
+            #[cfg(not(any(target_os = "ios", target_os = "android")))]
+            Self::Standalone => "Offline standalone game",
+        }
+    }
 }
 #[derive(Clone)]
 struct Progress { label: String, fraction: Option<f32>, detail: String }
@@ -129,7 +145,16 @@ struct Job {
 pub(crate) struct ExportJobs { job: Option<Job> }
 impl ExportJobs {
     pub(crate) fn busy(&self) -> bool { self.job.as_ref().is_some_and(|j| j.result.is_none()) }
-    pub(crate) fn start(&mut self, doc: &Document, roots: Vec<Ref>, path: PathBuf, format: Format, ctx: egui::Context) -> Result<(), String> {
+    pub(crate) fn start(
+        &mut self,
+        doc: &Document,
+        roots: Vec<Ref>,
+        path: PathBuf,
+        format: Format,
+        ctx: egui::Context,
+        account: Option<rustudio_core::assets::SharedClient>,
+        cached_assets: HashMap<rustudio_core::assets::AssetRef, Arc<Vec<u8>>>,
+    ) -> Result<(), String> {
         if self.busy() { return Err("An export is already running".into()); }
         // WeakDom::clone keeps IDs and the shared property maps. Taking the
         // snapshot on the editor thread is required for a consistent revision.
@@ -158,6 +183,11 @@ impl ExportJobs {
                         return Ok(Report { message: bundle.summary(&path.display().to_string()), skipped: 0 });
                     }
                     Format::Roblox => return roblox(&snapshot, &roots, &path),
+                    #[cfg(not(any(target_os = "ios", target_os = "android")))]
+                    Format::Standalone => {
+                        let message = crate::standalone_export::build(&snapshot, &path, account, cached_assets)?;
+                        return Ok(Report { message, skipped: 0 });
+                    }
                 }?;
                 Ok(Report { message: format!("Exported {} objects to {}", report.count, report.path.display()), skipped: report.skipped })
             })).unwrap_or_else(|_| Err("Export worker panicked".into()));

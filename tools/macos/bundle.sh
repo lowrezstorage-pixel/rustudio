@@ -40,10 +40,15 @@ if [ "$UNIVERSAL" = 1 ]; then
         target/aarch64-apple-darwin/release/rustudio \
         target/x86_64-apple-darwin/release/rustudio \
         -output "$APP/Contents/MacOS/rustudio"
+    lipo -create \
+        target/aarch64-apple-darwin/release/rustudio-player \
+        target/x86_64-apple-darwin/release/rustudio-player \
+        -output "$APP/Contents/MacOS/rustudio-player"
 else
     ARCH=$(uname -m)
     cargo build --workspace --release --locked
     cp target/release/rustudio "$APP/Contents/MacOS/rustudio"
+    cp target/release/rustudio-player "$APP/Contents/MacOS/rustudio-player"
 fi
 
 # Data files read at run time (platform::resource).

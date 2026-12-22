@@ -91,6 +91,7 @@ jobs:
       - name: Check the bundle
         run: |
           lipo -archs target/macos/rustudio.app/Contents/MacOS/rustudio | grep -q 'x86_64 arm64'
+          lipo -archs target/macos/rustudio.app/Contents/MacOS/rustudio-player | grep -q 'x86_64 arm64'
           codesign --verify --strict target/macos/rustudio.app
           test -f target/macos/rustudio.app/Contents/Resources/api-dump.json
           test -d target/macos/rustudio.app/Contents/Resources/plugins
@@ -258,7 +259,7 @@ jobs:
         run: |
           $d = "dist/rustudio-windows-x64"
           New-Item -ItemType Directory -Force $d | Out-Null
-          Copy-Item target/release/rustudio.exe, api-dump.json, LICENSE, README.md $d
+          Copy-Item target/release/rustudio.exe, target/release/rustudio-player.exe, api-dump.json, LICENSE, README.md $d
           Copy-Item tools/windows/install.ps1, tools/windows/install.cmd, tools/windows/uninstall.cmd $d
           if (Test-Path plugins) { Copy-Item -Recurse plugins "$d\plugins" }
           Compress-Archive -Path $d -DestinationPath dist/rustudio-windows-x64.zip

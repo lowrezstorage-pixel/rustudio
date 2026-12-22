@@ -134,17 +134,20 @@ cargo build --release
 - **iOS:** `tools/ios/bundle.sh` builds `rustudio-*-ios.ipa` on macOS with
   Xcode and XcodeGen (`--sim` for the iOS Simulator).
 - **Web:** see [docs/WEB.md](docs/WEB.md) (`wasi-sdk` + `trunk`).
-- **Offline standalone export:** on Windows, run
-  `tools/export-standalone.ps1 place.rbxl dist/my-game` from PowerShell; on
-  Linux/macOS, run `tools/export-standalone.sh place.rbxl dist/my-game`.
-  The export downloads Roblox Studio's required built-in content and
-  statically discoverable game assets at build time, then bundles them beside
-  the player. The generated launcher sets `RUSTUDIO_OFFLINE=1` and points
-  rustudio at the bundled content/cache, so it does not download those files
-  when the game runs. Export fails when a statically discovered asset cannot
-  be resolved. Dynamically constructed asset IDs and game scripts that call
-  external web APIs cannot be discovered or bundled automatically; games
-  depending on them may need changes before they can run fully offline.
+- **Offline standalone export:** from the Studio GUI, open a place and
+  choose **File → Build Offline Standalone Game…**. The builder reuses assets
+  already loaded in the editor, then resolves missing statically discoverable
+  references with the Roblox account currently signed in to Studio (including
+  the open place's permission context). It bundles the required Studio content
+  and assets beside the player; credentials are never copied into the export.
+  The generated launcher sets `RUSTUDIO_OFFLINE=1`, so the exported game does
+  not download Roblox content at runtime. The same build can be run from the
+  command line: on Windows use `tools/export-standalone.ps1 place.rbxl
+  dist/my-game`; on Linux/macOS use `tools/export-standalone.sh place.rbxl
+  dist/my-game`. Exports fail if a statically discovered asset cannot be
+  resolved. Dynamically constructed asset IDs and external web APIs cannot be
+  bundled automatically, so games depending on them may need changes before
+  they can run fully offline.
 - **Standalone player:** build it directly with
   `cargo build --release -p rustudio-player`.
 
