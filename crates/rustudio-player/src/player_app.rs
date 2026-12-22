@@ -671,7 +671,17 @@ pub fn run() -> eframe::Result<()> {
     // native_loop.rs paces mailbox frames): it keeps vsync.
     let mut wgpu_options = wgpu_options;
     if !bench_mode {
-        wgpu_options.surface.present_mode = eframe::egui_wgpu::wgpu::PresentMode::AutoVsync;
+        wgpu_options.surface.present_mode = match rustudio_core::rustudio_settings::fps_limit_mode() {
+            rustudio_core::rustudio_settings::FpsLimit::Display => {
+                eframe::egui_wgpu::wgpu::PresentMode::AutoVsync
+            }
+            // Software repaint deadlines implement the numeric cap; no-vsync
+            // presentation lets higher caps work on high-refresh displays too.
+            rustudio_core::rustudio_settings::FpsLimit::Unlimited
+            | rustudio_core::rustudio_settings::FpsLimit::Cap(_) => {
+                eframe::egui_wgpu::wgpu::PresentMode::AutoNoVsync
+            }
+        };
     }
     let options = eframe::NativeOptions {
         renderer: eframe::Renderer::Wgpu,
