@@ -106,6 +106,7 @@ $launcher = @"
 @echo off
 set "HERE=%~dp0"
 set "RUSTUDIO_STUDIO_DIR=%HERE%studio"
+set "RUSTUDIO_STUDIO_DOWNLOAD_DIR=%HERE%studio"
 set "RUSTUDIO_CONTENT_DIR=%HERE%studio\content"
 set "RUSTUDIO_CACHE_DIR=%HERE%cache"
 set "RUSTUDIO_OFFLINE=1"
