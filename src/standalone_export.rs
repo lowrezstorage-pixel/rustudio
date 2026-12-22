@@ -393,7 +393,9 @@ fn download_assets(
             // AssetStore before asking the signed-in downloader or disk cache.
             if let Some(bytes) = cached_assets.get(&asset) {
                 save_asset(cache_root, asset, bytes)?;
+                let before = visited.len() + queue.len();
                 add_texture_pack_dependencies(bytes, &mut queue, &visited);
+                total += (visited.len() + queue.len()).saturating_sub(before);
                 completed += 1;
                 item("Collecting game assets", &format!("Asset {} (already loaded)", asset.id), completed, total.max(1));
                 continue;
@@ -401,9 +403,11 @@ fn download_assets(
             match store.fetch(asset) {
                 Fetch::Ready(bytes) => {
                     save_asset(cache_root, asset, &bytes)?;
+                    let before = visited.len() + queue.len();
                     add_texture_pack_dependencies(&bytes, &mut queue, &visited);
+                    total += (visited.len() + queue.len()).saturating_sub(before);
                     completed += 1;
-                    item("Collecting game assets", &format!("Asset {}", asset.id), completed, total);
+                    item("Collecting game assets", &format!("Asset {}", asset.id), completed, total.max(1));
                 }
                 Fetch::Pending => pending.push(asset),
                 Fetch::Unavailable(error) => {
