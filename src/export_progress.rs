@@ -13,9 +13,25 @@ const AUTO_DISMISS: Duration = Duration::from_secs(5);
 const CHUNK: usize = 64 * 1024;
 
 #[derive(Clone, Copy)]
-pub(crate) enum Format { Obj, Gltf, Roblox, Bundle }
+pub(crate) enum Format {
+    Obj,
+    Gltf,
+    Roblox,
+    Bundle,
+    #[cfg(not(any(target_os = "ios", target_os = "android")))]
+    Standalone,
+}
 impl Format {
-    fn label(self) -> &'static str { match self { Self::Obj => "OBJ", Self::Gltf => "glTF / GLB", Self::Roblox => "Roblox model", Self::Bundle => "Model and assets" } }
+    fn label(self) -> &'static str {
+        match self {
+            Self::Obj => "OBJ",
+            Self::Gltf => "glTF / GLB",
+            Self::Roblox => "Roblox model",
+            Self::Bundle => "Model and assets",
+            #[cfg(not(any(target_os = "ios", target_os = "android")))]
+            Self::Standalone => "Offline standalone game",
+        }
+    }
 }
 #[derive(Clone)]
 struct Progress { label: String, fraction: Option<f32>, detail: String }
@@ -129,7 +145,15 @@ struct Job {
 pub(crate) struct ExportJobs { job: Option<Job> }
 impl ExportJobs {
     pub(crate) fn busy(&self) -> bool { self.job.as_ref().is_some_and(|j| j.result.is_none()) }
-    pub(crate) fn start(&mut self, doc: &Document, roots: Vec<Ref>, path: PathBuf, format: Format, ctx: egui::Context) -> Result<(), String> {
+    pub(crate) fn start(
+        &mut self,
+        doc: &Document,
+        roots: Vec<Ref>,
+        path: PathBuf,
+        format: Format,
+        ctx: egui::Context,
+        account: Option<rustudio_core::assets::SharedClient>,
+    ) -> Result<(), String> {
         if self.busy() { return Err("An export is already running".into()); }
         // WeakDom::clone keeps IDs and the shared property maps. Taking the
         // snapshot on the editor thread is required for a consistent revision.
@@ -158,6 +182,11 @@ impl ExportJobs {
                         return Ok(Report { message: bundle.summary(&path.display().to_string()), skipped: 0 });
                     }
                     Format::Roblox => return roblox(&snapshot, &roots, &path),
+                    #[cfg(not(any(target_os = "ios", target_os = "android")))]
+                    Format::Standalone => {
+                        let message = crate::standalone_export::build(&snapshot, &path, account)?;
+                        return Ok(Report { message, skipped: 0 });
+                    }
                 }?;
                 Ok(Report { message: format!("Exported {} objects to {}", report.count, report.path.display()), skipped: report.skipped })
             })).unwrap_or_else(|_| Err("Export worker panicked".into()));
