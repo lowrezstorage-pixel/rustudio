@@ -320,7 +320,13 @@ pub fn extract_embedded_bundle(executable: &Path) -> Result<Option<PathBuf>, Str
 #[cfg(not(target_arch = "wasm32"))]
 fn safe_relative_path(path: &str) -> Result<PathBuf, String> {
     let p = Path::new(path);
-    if p.as_os_str().is_empty() || p.is_absolute() {
+    // Paths in the archive are canonical UTF-8 with forward slashes. Reject
+    // Windows separators/drive prefixes even when extracting on Unix.
+    if p.as_os_str().is_empty()
+        || p.is_absolute()
+        || path.contains('\\')
+        || path.contains(':')
+    {
         return Err(format!("Unsafe embedded bundle path: {path}"));
     }
     let mut clean = PathBuf::new();
