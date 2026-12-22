@@ -3644,6 +3644,11 @@ fn fetch_cdn_image(uri: &str) -> Fetch {
     }
     #[cfg(not(target_arch = "wasm32"))]
     {
+        if offline() {
+            return web_image_known(&key, &disk).unwrap_or_else(|| {
+                Fetch::Unavailable(format!("offline mode: CDN image is not bundled ({uri})"))
+            });
+        }
         let url = uri.to_string();
         web_image(key, disk, move || download_web_image(&rustudio_account::api::agent(), &url))
     }
@@ -3857,6 +3862,11 @@ fn fetch_rbxthumb(uri: &str) -> Fetch {
     }
     #[cfg(not(target_arch = "wasm32"))]
     {
+        if offline() {
+            return web_image_known(&key, &disk).unwrap_or_else(|| {
+                Fetch::Unavailable(format!("offline mode: thumbnail is not bundled ({uri})"))
+            });
+        }
         web_image(key, disk, move || {
             let mut req = req;
             if req.id == 0 {
