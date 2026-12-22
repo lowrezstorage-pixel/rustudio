@@ -8,6 +8,7 @@ use std::{
     collections::{HashMap, HashSet, VecDeque},
     fs,
     hash::{Hash, Hasher},
+    io::Read,
     sync::Arc,
     path::{Path, PathBuf},
     thread,
@@ -529,6 +530,20 @@ fn add_texture_pack_dependencies(
             queue.push_back(asset);
         }
     }
+}
+
+/// Asset delivery can return a gzip-wrapped RBXM/RBXMX body. Decode both
+/// plain and gzip-wrapped model payloads before inspecting their properties.
+fn decode_asset_dom(bytes: &[u8]) -> Option<rbx_dom_weak::WeakDom> {
+    if let Some(dom) = decode_asset_dom(bytes) {
+        return Some(dom);
+    }
+    if !bytes.starts_with(&[0x1f, 0x8b]) {
+        return None;
+    }
+    let mut decoded = Vec::new();
+    flate2::read::GzDecoder::new(bytes).read_to_end(&mut decoded).ok()?;
+    Document::decode(&decoded).ok()
 }
 
 /// Roblox assets can themselves contain dependency graphs. XML wrappers
