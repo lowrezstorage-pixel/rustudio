@@ -40,11 +40,19 @@ pub fn write_single_file_executable(
     bundle_root: &Path,
     output: &Path,
 ) -> Result<(), String> {
-    let result = write_single_file_executable_inner(player_stub, bundle_root, output);
-    if result.is_err() {
-        let _ = fs::remove_file(output);
+    write_single_file_executable_inner(player_stub, bundle_root, output)
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+struct RemovePartialOutput(Option<PathBuf>);
+
+#[cfg(not(target_arch = "wasm32"))]
+impl Drop for RemovePartialOutput {
+    fn drop(&mut self) {
+        if let Some(path) = self.0.take() {
+            let _ = fs::remove_file(path);
+        }
     }
-    result
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -72,6 +80,9 @@ fn write_single_file_executable_inner(
         .create_new(true)
         .open(output)
         .map_err(|e| format!("Creating {}: {e}", output.display()))?;
+    // The guard is armed only after create_new succeeded, so a pre-existing
+    // file is never removed if output creation fails.
+    let mut cleanup = RemovePartialOutput(Some(output.to_path_buf()));
 
     let mut stub = File::open(player_stub)
         .map_err(|e| format!("Opening {}: {e}", player_stub.display()))?;
@@ -126,6 +137,7 @@ fn write_single_file_executable_inner(
     fs::set_permissions(output, fs::metadata(player_stub).map_err(|e| e.to_string())?.permissions())
         .map_err(|e| format!("Setting executable permissions: {e}"))?;
 
+    cleanup.0 = None;
     Ok(())
 }
 
