@@ -11,7 +11,7 @@ usage() {
 place=$1
 [[ -f "$place" ]] || { echo "Place file not found: $place" >&2; exit 1; }
 
-ext=\${place##*.}
+ext=${place##*.}
 ext=$(printf '%s' "$ext" | tr '[:upper:]' '[:lower:]')
 case "$ext" in
     rbxl|rbxlx) ;;
@@ -20,7 +20,7 @@ esac
 
 repo_root=$(cd "$(dirname "$0")/.." && pwd)
 [[ "$place" = /* ]] || place="$PWD/$place"
-out=\${2:-"$PWD/$(basename "\${place%.*}")-standalone"}
+out=${2:-"$PWD/$(basename "${place%.*}")-standalone"}
 [[ "$out" = /* ]] || out="$PWD/$out"
 place_name="place.$ext"
 
@@ -32,7 +32,7 @@ command -v cargo >/dev/null 2>&1 || {
 echo "Building rustudio, rustudio-player and the offline asset collector…"
 (cd "$repo_root" && cargo build --locked --release -p rustudio -p rustudio-player)
 
-target_dir=\${CARGO_TARGET_DIR:-"$repo_root/target"}
+target_dir=${CARGO_TARGET_DIR:-"$repo_root/target"}
 [[ "$target_dir" = /* ]] || target_dir="$repo_root/$target_dir"
 release_dir="$target_dir/release"
 
