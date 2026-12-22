@@ -2248,6 +2248,23 @@ impl Editor {
                 #[cfg(target_arch = "wasm32")]
                 let _ = (selection, document, path);
             }
+            Purpose::ExportStandalone { document } => {
+                #[cfg(not(any(target_arch = "wasm32", target_os = "ios", target_os = "android")))]
+                if self.game.doc.id != document {
+                    self.error("Standalone export cancelled: document changed");
+                } else if let Some(parent) = path {
+                    let stem = crate::mesh_export::sanitized_base_name(&self.game.doc.title);
+                    let mut output = parent.join(format!("{stem}-standalone"));
+                    let mut suffix = 2usize;
+                    while output.exists() {
+                        output = parent.join(format!("{stem}-standalone-{suffix}"));
+                        suffix += 1;
+                    }
+                    self.start_export(Vec::new(), output, crate::export_progress::Format::Standalone);
+                }
+                #[cfg(any(target_arch = "wasm32", target_os = "ios", target_os = "android"))]
+                let _ = (document, path);
+            }
             Purpose::ExportAssetFile { uri, unwrap_decal } => {
                 #[cfg(not(target_arch = "wasm32"))]
                 {
@@ -2734,7 +2751,8 @@ impl Editor {
     #[cfg(not(target_arch = "wasm32"))]
     fn start_export(&mut self, selection: Vec<Ref>, path: PathBuf, format: crate::export_progress::Format) {
         let Some(ctx) = self.dialogs.ctx.clone() else { self.error("Export UI context unavailable"); return; };
-        if let Err(e) = self.export_jobs.start(&self.game.doc, selection, path, format, ctx) { self.error(e); }
+        let account = self.game.account.shared_client();
+        if let Err(e) = self.export_jobs.start(&self.game.doc, selection, path, format, ctx, account) { self.error(e); }
     }
 
     pub fn save_selection(&mut self) {
@@ -2854,6 +2872,30 @@ impl Editor {
             }
             Err(err) => self.warn(format!("glTF export failed: {err}")),
         }
+    }
+
+    #[cfg(not(any(target_arch = "wasm32", target_os = "ios", target_os = "android")))]
+    pub(crate) fn export_standalone(&mut self) {
+        if self.export_jobs.busy() {
+            self.warn("An export is already running");
+            return;
+        }
+        if self.game.doc.kind != rustudio_core::doc::DocKind::Place {
+            self.warn("Open a place before building an offline standalone game");
+            return;
+        }
+        if self.game.account.checking() {
+            self.warn("Wait for the Roblox account check to finish before building the standalone game");
+            return;
+        }
+        use crate::file_dialog::{Kind, Purpose};
+        let dialog = rfd::AsyncFileDialog::new()
+            .set_title("Choose a parent folder for the offline standalone game");
+        self.dialogs.start(
+            Purpose::ExportStandalone { document: self.game.doc.id },
+            dialog,
+            Kind::PickFolder,
+        );
     }
 
     pub(crate) fn export_bundle(&mut self) {
