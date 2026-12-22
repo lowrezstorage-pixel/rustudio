@@ -272,8 +272,12 @@ pub fn extract_embedded_bundle(executable: &Path) -> Result<Option<PathBuf>, Str
 
         // A contained executable must at least carry these paths. The player
         // validates them before it adopts the extracted directory.
+        let has_place = staging.join("place.rbxl").is_file()
+            || staging.join("place.rbxlx").is_file();
+        if !has_place {
+            return Err("Embedded bundle is missing place.rbxl or place.rbxlx".into());
+        }
         for required in [
-            "place.rbxl",
             "studio/ExtraContent/scripts/PlayerScripts",
             "studio/content/fonts/families",
             "cache",
