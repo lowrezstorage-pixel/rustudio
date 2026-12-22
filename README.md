@@ -134,13 +134,17 @@ cargo build --release
 - **iOS:** `tools/ios/bundle.sh` builds `rustudio-*-ios.ipa` on macOS with
   Xcode and XcodeGen (`--sim` for the iOS Simulator).
 - **Web:** see [docs/WEB.md](docs/WEB.md) (`wasi-sdk` + `trunk`).
-- **Standalone export:** run `tools/export-standalone.sh place.rbxl dist/my-game`
-  to build the current-platform `rustudio-player` and package it with a place
-  file and launch script. Run `run.sh` (Linux/macOS) or `run.cmd` (Windows) in
-  the exported folder. The player downloads Roblox Studio's built-in content
-  from Roblox on first launch; cloud-referenced game assets may also need an
-  internet connection and the appropriate Roblox access. Roblox content is
-  deliberately not redistributed in the export.
+- **Offline standalone export:** on Windows, run
+  `tools/export-standalone.ps1 place.rbxl dist/my-game` from PowerShell; on
+  Linux/macOS, run `tools/export-standalone.sh place.rbxl dist/my-game`.
+  The export downloads Roblox Studio's required built-in content and
+  statically discoverable game assets at build time, then bundles them beside
+  the player. The generated launcher sets `RUSTUDIO_OFFLINE=1` and points
+  rustudio at the bundled content/cache, so it does not download those files
+  when the game runs. Export fails when a statically discovered asset cannot
+  be resolved. Dynamically constructed asset IDs and game scripts that call
+  external web APIs cannot be discovered or bundled automatically; games
+  depending on them may need changes before they can run fully offline.
 - **Standalone player:** build it directly with
   `cargo build --release -p rustudio-player`.
 
