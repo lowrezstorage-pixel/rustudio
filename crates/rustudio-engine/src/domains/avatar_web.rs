@@ -22,7 +22,11 @@ static JOBS: std::sync::LazyLock<Mutex<Jobs>> =
 /// The signed-in session, waiting briefly for a check still under way.
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) fn session() -> Option<rustudio_account::session::Session> {
-    if !rustudio_core::assets::wait_for_session(std::time::Duration::from_secs(20)) {
+    // The strict standalone launcher must not restore a session or make
+    // authenticated avatar/editor-service requests.
+    if rustudio_core::assets::offline()
+        || !rustudio_core::assets::wait_for_session(std::time::Duration::from_secs(20))
+    {
         return None;
     }
     let client = rustudio_core::assets::session_client()?;
@@ -258,6 +262,7 @@ mod prefetch {
                 .and_then(|s| rustudio_account::characters::user_avatar(&s, uid).ok());
             match json {
                 Some(v) => Some(crate::avatar::info_from_json(uid, &v)),
+                None if rustudio_core::assets::offline() => None,
                 None => rustudio_account::avatar::fetch_avatar(uid).ok(),
             }
         };
