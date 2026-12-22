@@ -5,11 +5,10 @@
 //! the output folder. The player is launched with offline mode enabled.
 
 use std::{
-    collections::{HashSet, VecDeque},
+    collections::{HashMap, HashSet, VecDeque},
     fs,
     hash::{Hash, Hasher},
     path::{Path, PathBuf},
-    sync::Arc,
     thread,
     time::{Duration, Instant},
 };
@@ -77,6 +76,7 @@ pub(crate) fn build(
     doc: &Document,
     destination: &Path,
     account: Option<SharedClient>,
+    cached_assets: HashMap<AssetRef, Arc<Vec<u8>>>,
 ) -> Result<String, String> {
     if doc.kind != DocKind::Place {
         return Err("Offline standalone export requires a place, not a model.".into());
@@ -138,7 +138,7 @@ pub(crate) fn build(
     let (asset_refs, thumbnails) = discover_dependencies(doc, &source_studio)?;
     fs::create_dir_all(stage.join("cache/assets")).map_err(|e| e.to_string())?;
     fs::create_dir_all(stage.join("cache/thumbs")).map_err(|e| e.to_string())?;
-    download_assets(&asset_refs, &stage.join("cache"), account.clone())?;
+    download_assets(&asset_refs, &stage.join("cache"), account.clone(), cached_assets)?;
     cache_thumbnails(&thumbnails, &stage.join("cache"))?;
 
     fs::write(stage.join("LICENSE"), include_str!("../LICENSE"))
@@ -368,6 +368,7 @@ fn download_assets(
     references: &[AssetRef],
     cache_root: &Path,
     account: Option<SharedClient>,
+    cached_assets: HashMap<AssetRef, Arc<Vec<u8>>>,
 ) -> Result<(), String> {
     let mut store = AssetStore::default();
     store.set_client(account);
@@ -384,6 +385,15 @@ fn download_assets(
         check()?;
         while let Some(asset) = queue.pop_front() {
             if !visited.insert(asset) {
+                continue;
+            }
+            // Reuse the exact bytes the editor already had resident in its
+            // AssetStore before asking the signed-in downloader or disk cache.
+            if let Some(bytes) = cached_assets.get(&asset) {
+                save_asset(cache_root, asset, bytes)?;
+                add_texture_pack_dependencies(bytes, &mut queue, &visited);
+                completed += 1;
+                item("Collecting game assets", &format!("Asset {} (already loaded)", asset.id), completed, total.max(1));
                 continue;
             }
             match store.fetch(asset) {
