@@ -3,7 +3,7 @@ set -euo pipefail
 
 usage() {
     echo "Usage: $0 PLACE.rbxl|PLACE.rbxlx [OUTPUT_DIR]" >&2
-    echo "Builds a standalone player for the current host and packages the place." >&2
+    echo "Builds an offline standalone player bundle for the current host." >&2
     exit 2
 }
 
@@ -11,7 +11,7 @@ usage() {
 place=$1
 [[ -f "$place" ]] || { echo "Place file not found: $place" >&2; exit 1; }
 
-ext=${place##*.}
+ext=\${place##*.}
 ext=$(printf '%s' "$ext" | tr '[:upper:]' '[:lower:]')
 case "$ext" in
     rbxl|rbxlx) ;;
@@ -20,7 +20,7 @@ esac
 
 repo_root=$(cd "$(dirname "$0")/.." && pwd)
 [[ "$place" = /* ]] || place="$PWD/$place"
-out=${2:-"$PWD/$(basename "${place%.*}")-standalone"}
+out=\${2:-"$PWD/$(basename "\${place%.*}")-standalone"}
 [[ "$out" = /* ]] || out="$PWD/$out"
 place_name="place.$ext"
 
@@ -29,25 +29,51 @@ command -v cargo >/dev/null 2>&1 || {
     exit 1
 }
 
-echo "Building rustudio-player (current platform)…"
-(cd "$repo_root" && cargo build --locked --release -p rustudio-player)
+echo "Building rustudio, rustudio-player and the offline asset collector…"
+(cd "$repo_root" && cargo build --locked --release -p rustudio -p rustudio-player)
 
-target_dir=${CARGO_TARGET_DIR:-"$repo_root/target"}
+target_dir=\${CARGO_TARGET_DIR:-"$repo_root/target"}
 [[ "$target_dir" = /* ]] || target_dir="$repo_root/$target_dir"
-player_bin="$target_dir/release/rustudio-player"
+release_dir="$target_dir/release"
+
+editor_bin="$release_dir/rustudio"
+player_bin="$release_dir/rustudio-player"
+asset_tool="$release_dir/rustudio-offline-assets"
+player_name="rustudio-player"
 if [[ -f "$player_bin.exe" ]]; then
+    editor_bin="$editor_bin.exe"
     player_bin="$player_bin.exe"
+    asset_tool="$asset_tool.exe"
     player_name="rustudio-player.exe"
-elif [[ -f "$player_bin" ]]; then
-    player_name="rustudio-player"
-else
-    echo "Player binary not found under $target_dir/release" >&2
-    exit 1
 fi
+for binary in "$editor_bin" "$player_bin" "$asset_tool"; do
+    [[ -f "$binary" ]] || { echo "Required build output not found: $binary" >&2; exit 1; }
+done
 
 mkdir -p "$out"
-cp "$player_bin" "$out/$player_name"
+rm -rf "$out/studio" "$out/cache"
+mkdir -p "$out/studio" "$out/cache"
 cp "$place" "$out/$place_name"
+
+echo "Downloading Roblox Studio's required built-in content into the bundle…"
+RUSTUDIO_STUDIO_DOWNLOAD_DIR="$out/studio" "$editor_bin" --install-studio-content
+[[ -f "$out/studio/.rustudio-studio-version" ]] || {
+    echo "Studio content install did not produce a complete content marker." >&2
+    exit 1
+}
+[[ -d "$out/studio/ExtraContent/scripts/PlayerScripts" ]] || {
+    echo "Studio PlayerScripts are missing; refusing to create a partial offline bundle." >&2
+    exit 1
+}
+[[ -d "$out/studio/content/fonts/families" ]] || {
+    echo "Studio font metadata is missing; refusing to create a partial offline bundle." >&2
+    exit 1
+}
+
+echo "Resolving static assets referenced by the place and bundled Lua scripts…"
+"$asset_tool" "$place" "$out/cache" "$out/studio"
+
+cp "$player_bin" "$out/$player_name"
 [[ ! -f "$repo_root/LICENSE" ]] || cp "$repo_root/LICENSE" "$out/LICENSE"
 [[ ! -f "$repo_root/CREDITS.md" ]] || cp "$repo_root/CREDITS.md" "$out/CREDITS.md"
 
@@ -55,6 +81,13 @@ if [[ "$player_name" == *.exe ]]; then
     cat >"$out/run.cmd" <<EOF
 @echo off
 set "HERE=%~dp0"
+set "RUSTUDIO_STUDIO_DIR=%HERE%studio"
+set "RUSTUDIO_CONTENT_DIR=%HERE%studio\\content"
+set "RUSTUDIO_CACHE_DIR=%HERE%cache"
+set "RUSTUDIO_OFFLINE=1"
+set "RUSTUDIO_NO_STUDIO_FETCH=1"
+set "RUSTUDIO_NO_SESSION=1"
+set "RUSTUDIO_NO_UPDATE_CHECK=1"
 "%HERE%$player_name" "%HERE%$place_name" %*
 EOF
 else
@@ -62,28 +95,47 @@ else
 #!/usr/bin/env bash
 set -euo pipefail
 HERE=\$(cd "\$(dirname "\$0")" && pwd)
+export RUSTUDIO_STUDIO_DIR="\$HERE/studio"
+export RUSTUDIO_CONTENT_DIR="\$HERE/studio/content"
+export RUSTUDIO_CACHE_DIR="\$HERE/cache"
+export RUSTUDIO_OFFLINE=1
+export RUSTUDIO_NO_STUDIO_FETCH=1
+export RUSTUDIO_NO_SESSION=1
+export RUSTUDIO_NO_UPDATE_CHECK=1
 exec "\$HERE/$player_name" "\$HERE/$place_name" "\$@"
 EOF
     chmod +x "$out/run.sh" "$out/$player_name"
 fi
 
 cat >"$out/README.txt" <<EOF
-Standalone rustudio player export
+Offline standalone rustudio player export
 
-Start the place with run.sh (Linux/macOS) or run.cmd (Windows).
-This bundle contains the current-platform player binary and the place file.
+Start the game with run.cmd (Windows) or run.sh (Linux/macOS).
+This bundle contains the player, place file, Roblox Studio built-in content,
+and statically discovered Roblox assets and thumbnails in its local cache.
 
-On first launch, rustudio-player downloads the default Roblox Studio content
-(including fonts and player scripts) from Roblox's official CDN if it is not
-already installed on this machine. Cloud asset references may also need an
-internet connection and the appropriate Roblox access.
+The launcher enables RUSTUDIO_OFFLINE=1 and points rustudio at the bundled
+Studio content and cache. The player does not download missing Roblox assets,
+thumbnails, fonts, scripts or other Studio content at runtime.
 
-Roblox Studio content and Roblox game assets are not redistributed in this
-bundle. The player remains an independent project and is not affiliated with
-Roblox Corporation.
+The exporter resolves asset references found in place properties, literal
+rbxassetid:// and rbxthumb:// references in Lua source, and common numeric
+require/LoadAsset/GetObjects calls. Assets that are private or unavailable
+to this machine must already be in its local rustudio cache; otherwise export
+fails rather than generating a knowingly incomplete package.
 
-Source code: https://github.com/rustudio-org/rustudio
+Asset IDs constructed dynamically at runtime, game scripts that call external
+web APIs, and other dependencies not statically discoverable cannot be
+automatically bundled. Such games may need changes to become fully offline.
+Test the exported folder with the network disconnected before distributing it.
+
+This export downloads Roblox-owned built-in content and referenced assets at
+build time. Do not redistribute content unless you have the rights and Roblox's
+terms permit it. No Roblox content files are committed to this repository.
+
+Source code: https://github.com/lowrezstorage-pixel/rustudio
 License: GPL-3.0-only. See the included LICENSE and CREDITS.md files.
 EOF
 
-echo "Standalone player exported to: $out"
+echo "Offline standalone player exported to: $out"
+echo "Disconnect the network and test $out/run.sh or $out/run.cmd before distribution."
