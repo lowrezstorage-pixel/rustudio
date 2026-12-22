@@ -262,9 +262,12 @@ impl PlayerApp {
         {
             self.run.finish_run(game, &ctx, "leave", []);
         }
-        // RunService:setThrottleFramerateEnabled(true): the next frame waits.
+        // Respect the player's saved frame cap. Asset loading and simulation
+        // advance only on rendered frames, so this throttles both together.
         if rustudio_engine::runtime::THROTTLE_FRAMERATE.load(std::sync::atomic::Ordering::Relaxed) {
             ctx.request_repaint_after(std::time::Duration::from_secs_f32(1.0 / rustudio_core::mech::APP_THROTTLE_FPS));
+        } else if let Some(fps) = rustudio_core::rustudio_settings::fps_limit() {
+            ctx.request_repaint_after(std::time::Duration::from_secs_f32(1.0 / fps.max(1.0)));
         } else {
             ctx.request_repaint();
         }
@@ -295,7 +298,7 @@ impl eframe::App for PlayerApp {
 
 pub fn run() -> eframe::Result<()> {
     let argv: Vec<String> = std::env::args().collect();
-    let mut open: Option<PathBuf> = None;
+    let mut open: Option<PathBuf> = std::env::var_os("RUSTUDIO_CONTAINED_PLACE").map(PathBuf::from);
     let mut network_addr = None;
     let mut invite = None;
     fn invalid(reason: &str) -> ! {
@@ -584,7 +587,9 @@ pub fn run() -> eframe::Result<()> {
     let _ = rustudio_engine::runtime::process_start();
     rustudio_engine::runtime::luau_flags();
     rustudio_render::matpack::init_from_env();
-    rustudio_core::rustudio_settings::init(std::env::var_os("RUSTUDIO_LAYOUT").is_some());
+    // The standalone player's Options/Settings page is a user-facing settings
+    // surface too; load and persist the same FPS preferences as Studio.
+    rustudio_core::rustudio_settings::init(!headless && bench.is_none() && profile_capture.is_none());
     if profile_capture.is_none() {
         rustudio_core::profiler::load_saved_config();
     }
