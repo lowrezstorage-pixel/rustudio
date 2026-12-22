@@ -97,6 +97,7 @@ else
 set -euo pipefail
 HERE=\$(cd "\$(dirname "\$0")" && pwd)
 export RUSTUDIO_STUDIO_DIR="\$HERE/studio"
+export RUSTUDIO_STUDIO_DOWNLOAD_DIR="\$HERE/studio"
 export RUSTUDIO_CONTENT_DIR="\$HERE/studio/content"
 export RUSTUDIO_CACHE_DIR="\$HERE/cache"
 export RUSTUDIO_OFFLINE=1
