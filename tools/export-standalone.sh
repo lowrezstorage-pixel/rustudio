@@ -117,7 +117,7 @@ License: GPL-3.0-only. See LICENSE and CREDITS.md.
 EOF
 
 if [[ -f "$stage/MISSING_ASSETS.txt" ]]; then
-    printf '\\nSome references could not be retrieved during export. See the embedded MISSING_ASSETS.txt.\\n' >>"$stage/README.txt"
+    printf '\nSome references could not be retrieved during export. See the embedded MISSING_ASSETS.txt.\n' >>"$stage/README.txt"
 fi
 
 echo "Packing the place, player, Studio content and cache into one executable…"
