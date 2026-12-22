@@ -395,6 +395,7 @@ fn download_assets(
                 save_asset(cache_root, asset, bytes)?;
                 let before = visited.len() + queue.len();
                 add_texture_pack_dependencies(bytes, &mut queue, &visited);
+                add_embedded_asset_dependencies(bytes, &mut queue, &visited);
                 total += (visited.len() + queue.len()).saturating_sub(before);
                 completed += 1;
                 item("Collecting game assets", &format!("Asset {} (already loaded)", asset.id), completed, total.max(1));
@@ -405,6 +406,7 @@ fn download_assets(
                     save_asset(cache_root, asset, &bytes)?;
                     let before = visited.len() + queue.len();
                     add_texture_pack_dependencies(&bytes, &mut queue, &visited);
+                    add_embedded_asset_dependencies(&bytes, &mut queue, &visited);
                     total += (visited.len() + queue.len()).saturating_sub(before);
                     completed += 1;
                     item("Collecting game assets", &format!("Asset {}", asset.id), completed, total.max(1));
@@ -429,6 +431,7 @@ fn download_assets(
                         save_asset(cache_root, asset, &bytes)?;
                         let before = visited.len() + queue.len();
                         add_texture_pack_dependencies(&bytes, &mut queue, &visited);
+                        add_embedded_asset_dependencies(&bytes, &mut queue, &visited);
                         let after = visited.len() + queue.len();
                         if after > before {
                             total += after - before;
@@ -498,6 +501,24 @@ fn add_texture_pack_dependencies(
         .into_iter().flatten()
     {
         let asset = AssetRef { id, version: None };
+        if !visited.contains(&asset) {
+            queue.push_back(asset);
+        }
+    }
+}
+
+/// Text-backed Roblox assets (notably Decal XML wrappers and material
+/// metadata) can point at further asset IDs that aren't in the place DOM.
+fn add_embedded_asset_dependencies(
+    bytes: &[u8],
+    queue: &mut VecDeque<AssetRef>,
+    visited: &HashSet<AssetRef>,
+) {
+    let Ok(text) = std::str::from_utf8(bytes) else { return };
+    let mut found = HashSet::new();
+    let mut thumbnails = HashSet::new();
+    scan_text(text, &mut found, &mut thumbnails, false);
+    for asset in found {
         if !visited.contains(&asset) {
             queue.push_back(asset);
         }
