@@ -215,6 +215,39 @@ pub fn extract_embedded_bundle(executable: &Path) -> Result<Option<PathBuf>, Str
         return Ok(Some(root));
     }
 
+    // Only one process may replace the per-executable extraction cache at a
+    // time. Other launches wait for its completion marker instead of racing
+    // to delete and rename the same directory.
+    let lock_path = root.with_extension("lock");
+    let lock_started = std::time::Instant::now();
+    let (_lock_file, _lock_cleanup) = loop {
+        if marker.is_file() {
+            return Ok(Some(root));
+        }
+        match OpenOptions::new().write(true).create_new(true).open(&lock_path) {
+            Ok(file) => break (file, RemovePartialOutput(Some(lock_path.clone()))),
+            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {
+                let stale = fs::metadata(&lock_path)
+                    .and_then(|m| m.modified())
+                    .ok()
+                    .and_then(|m| m.elapsed().ok())
+                    .is_some_and(|age| age > std::time::Duration::from_secs(120));
+                if stale {
+                    let _ = fs::remove_file(&lock_path);
+                    continue;
+                }
+                if lock_started.elapsed() > std::time::Duration::from_secs(180) {
+                    return Err("Timed out waiting for another launch to extract this contained game".into());
+                }
+                std::thread::sleep(std::time::Duration::from_millis(100));
+            }
+            Err(error) => return Err(format!("Creating extraction lock {}: {error}", lock_path.display())),
+        }
+    };
+    if marker.is_file() {
+        return Ok(Some(root));
+    }
+
     let staging = root.with_extension(format!("extracting-{}", std::process::id()));
     let _ = fs::remove_dir_all(&staging);
     fs::create_dir_all(&staging)
