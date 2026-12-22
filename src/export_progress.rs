@@ -29,7 +29,7 @@ impl Format {
             Self::Roblox => "Roblox model",
             Self::Bundle => "Model and assets",
             #[cfg(not(any(target_os = "ios", target_os = "android")))]
-            Self::Standalone => "Offline standalone game",
+            Self::Standalone => "Contained standalone game",
         }
     }
 }
