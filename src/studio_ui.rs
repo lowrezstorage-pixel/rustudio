@@ -423,6 +423,8 @@ pub const FILE: &[M] = &[
     I("Export as .obj", "", "export_obj"),
     I("Export as glTF", "", "export_gltf"),
     I("Export Model and Assets (.zip)…", "", "export_bundle"),
+    #[cfg(not(any(target_arch = "wasm32", target_os = "ios", target_os = "android")))]
+    I("Build Offline Standalone Game…", "", "export_standalone"),
     S,
     I("Save to File", "", "save"),
     I("Save to File As", "Ctrl+Shift+S", "save_as"),
