@@ -790,6 +790,36 @@ mod tests {
     use super::*;
 
     #[test]
+    fn launchers_separate_online_and_offline_modes() {
+        let nonce = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_nanos();
+        let root = std::env::temp_dir().join(format!(
+            "rustudio-launchers-{}-{nonce}",
+            std::process::id()
+        ));
+        fs::create_dir_all(&root).unwrap();
+        write_launchers(&root).unwrap();
+
+        #[cfg(windows)]
+        let (online_path, offline_path) = (root.join("run.cmd"), root.join("run-offline.cmd"));
+        #[cfg(not(windows))]
+        let (online_path, offline_path) = (root.join("run.sh"), root.join("run-offline.sh"));
+
+        let online = fs::read_to_string(online_path).unwrap();
+        let offline = fs::read_to_string(offline_path).unwrap();
+        assert!(!online.contains("RUSTUDIO_OFFLINE=1"));
+        assert!(!online.contains("RUSTUDIO_NO_SESSION=1"));
+        assert!(online.contains("RUSTUDIO_NO_STUDIO_FETCH=1"));
+        assert!(offline.contains("RUSTUDIO_OFFLINE=1"));
+        assert!(offline.contains("RUSTUDIO_NO_SESSION=1"));
+        assert!(offline.contains("RUSTUDIO_NO_STUDIO_FETCH=1"));
+
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
     fn finds_numeric_require_asset_ids() {
         let source = r#"
             local module = require(12345)
