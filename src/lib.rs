@@ -118,6 +118,8 @@ mod asset_bundle;
 mod mesh_export;
 #[cfg(not(target_arch = "wasm32"))]
 mod export_progress;
+#[cfg(not(any(target_arch = "wasm32", target_os = "ios", target_os = "android")))]
+mod standalone_export;
 
 #[cfg(not(target_arch = "wasm32"))]
 pub mod project_ui;
