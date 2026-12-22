@@ -160,5 +160,5 @@ if (Test-Path -LiteralPath (Join-Path $outputPath "MISSING_ASSETS.txt")) {
 }
 Set-Content -LiteralPath (Join-Path $outputPath "README.txt") -Value $readme -Encoding UTF8
 
-Write-Host "Offline standalone player exported to: $outputPath"
-Write-Host "Disconnect the network and test run.cmd before distributing it."
+Write-Host "Standalone player exported to: $outputPath"
+Write-Host "Use run.cmd for online play, or run-offline.cmd for strict offline play."
