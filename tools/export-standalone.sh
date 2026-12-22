@@ -25,10 +25,10 @@ if [[ $# -eq 2 ]]; then
 else
     name=$(basename "${place%.*}")
     out="$PWD/$name"
-    case "$(uname -s)" in
-        MINGW*|MSYS*|CYGWIN*) out="$out.exe" ;;
-    esac
 fi
+case "$(uname -s)" in
+    MINGW*|MSYS*|CYGWIN*) [[ "$out" == *.exe ]] || out="$out.exe" ;;
+esac
 [[ "$out" = /* ]] || out="$PWD/$out"
 out_dir=$(dirname "$out")
 mkdir -p "$out_dir"
