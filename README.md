@@ -134,20 +134,24 @@ cargo build --release
 - **iOS:** `tools/ios/bundle.sh` builds `rustudio-*-ios.ipa` on macOS with
   Xcode and XcodeGen (`--sim` for the iOS Simulator).
 - **Web:** see [docs/WEB.md](docs/WEB.md) (`wasi-sdk` + `trunk`).
-- **Offline standalone export:** from the Studio GUI, open a place and
-  choose **File → Build Offline Standalone Game…**. The builder reuses assets
-  already loaded in the editor, then resolves missing statically discoverable
-  references with the Roblox account currently signed in to Studio (including
-  the open place's permission context). It bundles the required Studio content
-  and assets beside the player; credentials are never copied into the export.
-  The generated launcher sets `RUSTUDIO_OFFLINE=1`, so the exported game does
-  not download Roblox content at runtime. The same build can be run from the
-  command line: on Windows use `tools/export-standalone.ps1 place.rbxl
-  dist/my-game`; on Linux/macOS use `tools/export-standalone.sh place.rbxl
-  dist/my-game`. Exports fail if a statically discovered asset cannot be
-  resolved. Dynamically constructed asset IDs and external web APIs cannot be
-  bundled automatically, so games depending on them may need changes before
-  they can run fully offline.
+- **Standalone game export:** from the Studio GUI, open a place and choose
+  **File → Build Standalone Game…**. The builder reuses assets already
+  loaded in the editor, then tries to retrieve missing statically discoverable
+  references with the Roblox account signed in to Studio. References it cannot
+  retrieve no longer abort the export; they are listed in
+  `MISSING_ASSETS.txt`, and the affected content may be absent.
+  The default `run.cmd` / `run.sh` launcher is online-capable: at runtime the
+  player can request Roblox assets, avatar descriptions and thumbnails, and
+  may restore an account already saved on that computer. No credentials are
+  copied into the export. Use `run-offline.cmd` / `run-offline.sh` for strict
+  offline play; it only uses bundled content and does not restore a session or
+  make network asset requests. The CLI equivalents are
+  `tools/export-standalone.ps1 place.rbxl dist/my-game` on Windows and
+  `tools/export-standalone.sh place.rbxl dist/my-game` on Linux/macOS.
+  Dynamically constructed asset IDs and arbitrary game-script web requests
+  cannot be completely discovered at build time; online mode can request some
+  of them at runtime, while strict offline mode requires those dependencies to
+  have been bundled or removed.
 - **Standalone player:** build it directly with
   `cargo build --release -p rustudio-player`.
 

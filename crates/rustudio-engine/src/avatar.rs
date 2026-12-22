@@ -1612,6 +1612,11 @@ pub fn asset_in_format(id: u64, format: &str) -> Option<Vec<u8>> {
             return Some(b);
         }
     }
+    // Keep the standalone offline launcher truly network-free, including
+    // avatar-specific asset formats that bypass the general AssetStore.
+    if rustudio_core::assets::offline() {
+        return None;
+    }
     let agent = rustudio_account::api::agent();
     let body = serde_json::json!([{ "assetId": id, "requestId": "0", "assetFormat": format }]).to_string();
     let mut r = agent

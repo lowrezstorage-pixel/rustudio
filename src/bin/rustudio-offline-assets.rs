@@ -89,7 +89,7 @@ fn run() -> Result<(), String> {
 
     let mut queue: VecDeque<AssetRef> = refs.iter().copied().collect();
     let mut completed = HashSet::<AssetRef>::new();
-    let mut errors = Vec::<String>::new();
+    let mut missing = Vec::<String>::new();
     let mut asset_count = 0usize;
 
     while let Some(asset) = queue.pop_front() {
@@ -98,10 +98,8 @@ fn run() -> Result<(), String> {
         }
         match fetch_asset(asset) {
             Ok(bytes) => {
-                if let Err(e) = write_bundled_asset(&cache_out, asset, &bytes) {
-                    errors.push(format!("asset {}: {e}", asset_label(asset)));
-                    continue;
-                }
+                write_bundled_asset(&cache_out, asset, &bytes)
+                    .map_err(|e| format!("writing asset {}: {e}", asset_label(asset)))?;
                 asset_count += 1;
 
                 // Roblox material packs point at five more independent assets.
@@ -118,7 +116,7 @@ fn run() -> Result<(), String> {
                     }
                 }
             }
-            Err(e) => errors.push(format!("asset {}: {e}", asset_label(asset))),
+            Err(e) => missing.push(format!("Asset {}: {e}", asset_label(asset))),
         }
     }
 
@@ -133,26 +131,36 @@ fn run() -> Result<(), String> {
         };
         match result {
             Ok(()) => thumbnail_count += 1,
-            Err(e) => errors.push(format!("thumbnail {uri}: {e}")),
+            Err(e) => missing.push(format!("Thumbnail {uri}: {e}")),
         }
     }
 
-    if !errors.is_empty() {
-        eprintln!(
-            "offline export found {} asset/thumbnail dependency error(s):",
-            errors.len()
+    let report_path = cache_out.parent().unwrap_or(&cache_out).join("MISSING_ASSETS.txt");
+    if missing.is_empty() {
+        let _ = fs::remove_file(&report_path);
+    } else {
+        let mut report = String::from(
+            "Some Roblox assets or thumbnails could not be retrieved while building this game.\n\
+            The game bundle was still created; affected content may be unavailable at runtime.\n\n"
         );
-        for error in &errors {
-            eprintln!("  - {error}");
+        for entry in &missing {
+            report.push_str("- ");
+            report.push_str(entry);
+            report.push('\n');
         }
-        return Err(
-            "the bundle was not validated; make private assets available in the local cache or remove/fix the unavailable references".into()
+        fs::write(&report_path, report)
+            .map_err(|e| format!("writing missing-asset report {}: {e}", report_path.display()))?;
+        eprintln!(
+            "Standalone export is continuing: {} asset/thumbnail reference(s) could not be retrieved. See {}",
+            missing.len(),
+            report_path.display()
         );
     }
 
     println!(
-        "Bundled {asset_count} cloud assets and {thumbnail_count} thumbnails into {}",
-        cache_out.display()
+        "Bundled {asset_count} cloud assets and {thumbnail_count} thumbnails into {} ({} skipped)",
+        cache_out.display(),
+        missing.len()
     );
     Ok(())
 }
