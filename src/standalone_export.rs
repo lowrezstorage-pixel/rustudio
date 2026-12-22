@@ -53,9 +53,8 @@ impl PlaceContextGuard {
     fn for_document(doc: &Document) -> Self {
         use std::sync::atomic::Ordering;
         let previous = rustudio_account::session::PLACE_CONTEXT.load(Ordering::Relaxed);
-        if let Some(cloud) = doc.cloud.as_ref().filter(|cloud| cloud.place_id != 0) {
-            rustudio_account::session::set_place_context(cloud.place_id);
-        }
+        let place_id = doc.cloud.as_ref().map(|cloud| cloud.place_id).filter(|id| *id != 0).unwrap_or(0);
+        rustudio_account::session::set_place_context(place_id);
         Self(previous)
     }
 }
@@ -129,11 +128,9 @@ pub(crate) fn build(
     }
 
     let source_studio = prepare_studio_content(&stage.join("studio"))?;
-    let account_id = account.as_ref().and_then(|shared| {
-        shared.lock().ok().and_then(|g| g.as_ref().map(|c| c.session.profile.id))
-    });
-    if account_id.is_some() {
-        phase("Using Roblox account", &format!("Authenticated account ID {}", account_id.unwrap()));
+    let authenticated = account.is_some();
+    if authenticated {
+        phase("Using signed-in Roblox account", "Referenced assets will use the active account's permissions");
     } else {
         phase("Using public Roblox assets", "No signed-in account; private assets may be unavailable");
     }
@@ -156,7 +153,7 @@ pub(crate) fn build(
     }
 
     write_launchers(&stage)?;
-    write_readme(&stage, account_id.is_some())?;
+    write_readme(&stage, authenticated)?;
     check()?;
     drop(context);
 
@@ -634,28 +631,9 @@ fn download_rbxthumb(kind: &str, id: u64, width: u32, height: u32) -> Result<Vec
 }
 
 fn write_launchers(root: &Path) -> Result<(), String> {
-    let shell = format!(r#"#!/usr/bin/env bash
-set -euo pipefail
-HERE=$(cd "$(dirname "$0")" && pwd)
-export RUSTUDIO_STUDIO_DIR="$HERE/studio"
-export RUSTUDIO_STUDIO_DOWNLOAD_DIR="$HERE/studio"
-export RUSTUDIO_CONTENT_DIR="$HERE/studio/content"
-export RUSTUDIO_CACHE_DIR="$HERE/cache"
-export RUSTUDIO_OFFLINE=1
-export RUSTUDIO_NO_STUDIO_FETCH=1
-export RUSTUDIO_NO_SESSION=1
-export RUSTUDIO_NO_UPDATE_CHECK=1
-exec "$HERE/rustudio-player" "$HERE/place.rbxl" "$@"
-"#);
-    let path = root.join("run.sh");
-    fs::write(&path, shell).map_err(|e| e.to_string())?;
-    #[cfg(unix)]
+    #[cfg(windows)]
     {
-        use std::os::unix::fs::PermissionsExt;
-        fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).map_err(|e| e.to_string())?;
-    }
-
-    let cmd = r#"@echo off
+        let cmd = r#"@echo off
 set "HERE=%~dp0"
 set "RUSTUDIO_STUDIO_DIR=%HERE%studio"
 set "RUSTUDIO_STUDIO_DOWNLOAD_DIR=%HERE%studio"
@@ -667,7 +645,32 @@ set "RUSTUDIO_NO_SESSION=1"
 set "RUSTUDIO_NO_UPDATE_CHECK=1"
 "%HERE%rustudio-player.exe" "%HERE%place.rbxl" %*
 "#;
-    fs::write(root.join("run.cmd"), cmd).map_err(|e| e.to_string())
+        fs::write(root.join("run.cmd"), cmd).map_err(|e| e.to_string())?;
+    }
+    #[cfg(not(windows))]
+    {
+        let shell = r#"#!/usr/bin/env bash
+set -euo pipefail
+HERE=$(cd "$(dirname "$0")" && pwd)
+export RUSTUDIO_STUDIO_DIR="$HERE/studio"
+export RUSTUDIO_STUDIO_DOWNLOAD_DIR="$HERE/studio"
+export RUSTUDIO_CONTENT_DIR="$HERE/studio/content"
+export RUSTUDIO_CACHE_DIR="$HERE/cache"
+export RUSTUDIO_OFFLINE=1
+export RUSTUDIO_NO_STUDIO_FETCH=1
+export RUSTUDIO_NO_SESSION=1
+export RUSTUDIO_NO_UPDATE_CHECK=1
+exec "$HERE/rustudio-player" "$HERE/place.rbxl" "$@"
+"#;
+        let path = root.join("run.sh");
+        fs::write(&path, shell).map_err(|e| e.to_string())?;
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).map_err(|e| e.to_string())?;
+        }
+    }
+    Ok(())
 }
 
 fn write_readme(root: &Path, authenticated: bool) -> Result<(), String> {
@@ -676,10 +679,11 @@ fn write_readme(root: &Path, authenticated: bool) -> Result<(), String> {
     } else {
         "No Roblox account was signed in when this export started; only publicly accessible or locally cached assets could be resolved."
     };
+    let launcher = if cfg!(windows) { "run.cmd" } else { "run.sh" };
     let text = format!(
         r#"Offline standalone rustudio player export
 
-Run run.sh (Linux/macOS) or run.cmd (Windows) to start the game.
+Run {launcher} to start the game.
 This bundle contains the place, player, required Studio content, and the
 statically discovered Roblox assets/thumbnails in a local cache.
 
