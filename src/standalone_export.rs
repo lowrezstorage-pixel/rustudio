@@ -8,6 +8,7 @@ use std::{
     collections::{HashMap, HashSet, VecDeque},
     fs,
     hash::{Hash, Hasher},
+    sync::Arc,
     path::{Path, PathBuf},
     thread,
     time::{Duration, Instant},
