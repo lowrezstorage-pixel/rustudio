@@ -2899,7 +2899,7 @@ impl Editor {
             return;
         }
         if self.game.doc.kind != rustudio_core::doc::DocKind::Place {
-            self.warn("Open a place before building an offline standalone game");
+            self.warn("Open a place before building a standalone game");
             return;
         }
         if self.game.account.checking() {
