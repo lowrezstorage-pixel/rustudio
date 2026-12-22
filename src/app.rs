@@ -2754,7 +2754,8 @@ impl Editor {
         let account = self.game.account.shared_client();
         #[cfg(not(any(target_arch = "wasm32", target_os = "ios", target_os = "android")))]
         let cached_assets = if matches!(format, crate::export_progress::Format::Standalone) {
-            self.game.assets.memory_snapshot()
+            let references = rustudio_core::assets::collect_document_asset_refs(&self.game.doc);
+            self.game.assets.memory_snapshot(&references)
         } else {
             Default::default()
         };
