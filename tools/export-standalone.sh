@@ -61,8 +61,8 @@ else
     cat >"$out/run.sh" <<EOF
 #!/usr/bin/env bash
 set -euo pipefail
-HERE=$(cd "$(dirname "$0")" && pwd)
-exec "$HERE/$player_name" "$HERE/$place_name" "$@"
+HERE=\$(cd "\$(dirname "\$0")" && pwd)
+exec "\$HERE/$player_name" "\$HERE/$place_name" "\$@"
 EOF
     chmod +x "$out/run.sh" "$out/$player_name"
 fi
