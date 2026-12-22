@@ -134,24 +134,29 @@ cargo build --release
 - **iOS:** `tools/ios/bundle.sh` builds `rustudio-*-ios.ipa` on macOS with
   Xcode and XcodeGen (`--sim` for the iOS Simulator).
 - **Web:** see [docs/WEB.md](docs/WEB.md) (`wasi-sdk` + `trunk`).
-- **Standalone game export:** from the Studio GUI, open a place and choose
-  **File → Build Standalone Game…**. The builder reuses assets already
-  loaded in the editor, then tries to retrieve missing statically discoverable
-  references with the Roblox account signed in to Studio. References it cannot
-  retrieve no longer abort the export; they are listed in
-  `MISSING_ASSETS.txt`, and the affected content may be absent.
-  The default `run.cmd` / `run.sh` launcher is online-capable: at runtime the
-  player can request Roblox assets, avatar descriptions and thumbnails, and
-  may restore an account already saved on that computer. No credentials are
-  copied into the export. Use `run-offline.cmd` / `run-offline.sh` for strict
-  offline play; it only uses bundled content and does not restore a session or
-  make network asset requests. The CLI equivalents are
-  `tools/export-standalone.ps1 place.rbxl dist/my-game` on Windows and
-  `tools/export-standalone.sh place.rbxl dist/my-game` on Linux/macOS.
-  Dynamically constructed asset IDs and arbitrary game-script web requests
-  cannot be completely discovered at build time; online mode can request some
-  of them at runtime, while strict offline mode requires those dependencies to
-  have been bundled or removed.
+- **Contained standalone game export:** from the Studio GUI, open a place and
+  choose **File → Build Standalone Game…**. Save the resulting single
+  executable file (a `.exe` on Windows). The executable contains the player,
+  place, required Studio content, cached assets and its own extraction/launch
+  logic; there are no adjacent asset folders or launcher scripts.
+  The builder reuses assets already loaded in the editor, then tries to
+  retrieve statically discovered dependencies with the Roblox account signed
+  in to Studio. It also scans downloaded binary models for nested textures,
+  meshes, decals and other content references. Unavailable assets no longer
+  abort the build; they are listed in the embedded `MISSING_ASSETS.txt`.
+  At runtime the game always checks bundled/local assets first and requests
+  missing Roblox assets, thumbnails or avatar data online when available.
+  Runtime Roblox sign-in uses an account already saved on the computer running
+  the executable; build-machine credentials are never copied into it. Games
+  can run without a connection using the content already bundled, but
+  dynamically generated dependencies and third-party web APIs still need
+  network access.
+  The CLI equivalents create one executable too:
+  `tools/export-standalone.ps1 place.rbxl my-game.exe` on Windows and
+  `tools/export-standalone.sh place.rbxl my-game` on Linux/macOS.
+  During Play, open the in-game menu → **Settings → Frame Rate Limit** to
+  choose Display refresh, Unlimited, or a fixed FPS cap (30–360 FPS). The
+  setting is saved with rustudio's local preferences.
 - **Standalone player:** build it directly with
   `cargo build --release -p rustudio-player`.
 

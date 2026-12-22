@@ -1122,6 +1122,27 @@ hub:ToggleVisibility()"#,
             asked.fullscreen = Some(i == 0);
         }
         n += 1;
+
+        // rustudio's saved player frame cap. The current selection is read
+        // from the same performance setting the editor uses.
+        const FPS_IDS: [&str; 11] = [
+            "display", "unlimited", "30", "60", "75", "90",
+            "120", "144", "165", "240", "360",
+        ];
+        const FPS_LABELS: [&str; 11] = [
+            "Display refresh", "Unlimited", "30 FPS", "60 FPS", "75 FPS",
+            "90 FPS", "120 FPS", "144 FPS", "165 FPS", "240 FPS", "360 FPS",
+        ];
+        let r = label(p, n, "Frame Rate Limit");
+        let current = rustudio_core::rustudio_settings::performance_value("fps");
+        let selected = FPS_IDS.iter().position(|value| *value == current).unwrap_or(0);
+        if let Some(i) = self.menu_selector(ui, p, r, w, "fps", &FPS_LABELS, selected, interactive) {
+            if let Some(value) = FPS_IDS.get(i) {
+                rustudio_core::rustudio_settings::set_choice("fps", value, "display");
+                rustudio_core::rustudio_settings::flush();
+            }
+        }
+        n += 1;
         50.0 * n as f32
     }
 

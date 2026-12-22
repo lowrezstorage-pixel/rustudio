@@ -1612,7 +1612,18 @@ pub fn asset_in_format(id: u64, format: &str) -> Option<Vec<u8>> {
             return Some(b);
         }
     }
-    // Keep the standalone offline launcher truly network-free, including
+    // The general asset bundle may have the ordinary asset representation
+    // even when the avatar-specific conversion was not prebundled.
+    let ordinary_cache = rustudio_core::assets::cache_dir()
+        .join(format!("assets/{id}_vlatest.bin"));
+    let ordinary = std::fs::read(&ordinary_cache).ok()
+        .filter(|bytes| !bytes.is_empty())
+        .or_else(|| rustudio_core::assets::local_only_asset_path(id).and_then(|path| std::fs::read(path).ok()))
+        .or_else(|| rustudio_core::assets::upload_ledger_path(id).and_then(|path| std::fs::read(path).ok()));
+    if let Some(bytes) = ordinary.filter(|bytes| decode_model(bytes).is_ok()) {
+        return Some(bytes);
+    }
+    // Keep strict offline player configurations network-free, including
     // avatar-specific asset formats that bypass the general AssetStore.
     if rustudio_core::assets::offline() {
         return None;

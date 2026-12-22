@@ -172,6 +172,15 @@ pub fn start_asset(id: u64, format: Option<String>) -> u64 {
                 if format.is_none() {
                     return rustudio_core::assets::remote_cached(id).map(|b| (*b).clone());
                 }
+                // Avatar formats are first requested anonymously (and use
+                // avatar.rs's bundled ordinary-asset fallback). Private assets
+                // then retry with the current Roblox session below.
+                if let Some(bytes) = crate::avatar::asset_in_format(
+                    id,
+                    format.as_deref().unwrap_or_default(),
+                ) {
+                    return Ok(bytes);
+                }
                 let s = session().ok_or_else(|| http_error(401))?;
                 let body = serde_json::json!([{ "assetId": id, "requestId": "0", "assetFormat": format }]).to_string();
                 let (status, text) = s

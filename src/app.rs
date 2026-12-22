@@ -2253,11 +2253,20 @@ impl Editor {
                 if self.game.doc.id != document {
                     self.error("Standalone export cancelled: document changed");
                 } else {
-                    let stem = crate::mesh_export::sanitized_base_name(&self.game.doc.title);
-                    let mut output = path.join(format!("{stem}-standalone"));
+                    let mut output = path;
+                    if cfg!(windows) {
+                        output.set_extension("exe");
+                    }
+                    let parent = output.parent().unwrap_or(std::path::Path::new(".")).to_path_buf();
+                    let stem = output.file_stem().unwrap_or_default().to_string_lossy().to_string();
+                    let extension = output.extension().map(|e| e.to_string_lossy().to_string());
                     let mut suffix = 2usize;
                     while output.exists() {
-                        output = path.join(format!("{stem}-standalone-{suffix}"));
+                        let filename = match extension.as_deref() {
+                            Some(ext) => format!("{stem}-{suffix}.{ext}"),
+                            None => format!("{stem}-{suffix}"),
+                        };
+                        output = parent.join(filename);
                         suffix += 1;
                     }
                     self.start_export(Vec::new(), output, crate::export_progress::Format::Standalone);
@@ -2890,7 +2899,7 @@ impl Editor {
             return;
         }
         if self.game.doc.kind != rustudio_core::doc::DocKind::Place {
-            self.warn("Open a place before building an offline standalone game");
+            self.warn("Open a place before building a standalone game");
             return;
         }
         if self.game.account.checking() {
@@ -2898,12 +2907,15 @@ impl Editor {
             return;
         }
         use crate::file_dialog::{Kind, Purpose};
+        let stem = crate::mesh_export::sanitized_base_name(&self.game.doc.title);
+        let filename = if cfg!(windows) { format!("{stem}.exe") } else { stem };
         let dialog = rfd::AsyncFileDialog::new()
-            .set_title("Choose a parent folder for the offline standalone game");
+            .set_title("Save contained standalone game")
+            .set_file_name(&filename);
         self.dialogs.start(
             Purpose::ExportStandalone { document: self.game.doc.id },
             dialog,
-            Kind::PickFolder,
+            Kind::SaveFile,
         );
     }
 
