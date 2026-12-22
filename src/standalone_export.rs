@@ -535,7 +535,7 @@ fn add_texture_pack_dependencies(
 /// Asset delivery can return a gzip-wrapped RBXM/RBXMX body. Decode both
 /// plain and gzip-wrapped model payloads before inspecting their properties.
 fn decode_asset_dom(bytes: &[u8]) -> Option<rbx_dom_weak::WeakDom> {
-    if let Some(dom) = decode_asset_dom(bytes) {
+    if let Ok(dom) = Document::decode(bytes) {
         return Some(dom);
     }
     if !bytes.starts_with(&[0x1f, 0x8b]) {
@@ -561,7 +561,7 @@ fn add_embedded_asset_dependencies(
         scan_text(text, &mut found, thumbnails, false);
     }
 
-    if let Ok(dom) = Document::decode(bytes) {
+    if let Some(dom) = decode_asset_dom(bytes) {
         for instance in dom.descendants() {
             for (name, value) in &instance.properties {
                 match value {
