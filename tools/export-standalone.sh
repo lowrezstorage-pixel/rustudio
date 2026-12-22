@@ -95,6 +95,31 @@ echo "Collecting assets and nested model textures…"
 [[ ! -f "$repo_root/LICENSE" ]] || cp "$repo_root/LICENSE" "$stage/LICENSE"
 [[ ! -f "$repo_root/CREDITS.md" ]] || cp "$repo_root/CREDITS.md" "$stage/CREDITS.md"
 
+cat >"$stage/README.txt" <<'EOF'
+Contained rustudio standalone game
+
+This single executable contains the game place, rustudio player, Roblox Studio
+built-in content and all successfully retrieved static asset dependencies.
+No extra files or folders are required beside the executable.
+
+The runtime always checks the bundled/local cache first. When a dependency is
+missing, it can request Roblox assets, thumbnails or avatar data online.
+It may restore an account already saved on the computer running the game.
+Credentials from the build computer are never copied into this executable.
+
+Dynamic asset IDs and arbitrary external web APIs cannot be bundled reliably.
+The executable extracts the embedded files to a temporary cache on first run.
+Roblox-owned content is downloaded at build time; redistribute it only when
+you have the rights and Roblox's terms permit it.
+
+Source: https://github.com/lowrezstorage-pixel/rustudio
+License: GPL-3.0-only. See LICENSE and CREDITS.md.
+EOF
+
+if [[ -f "$stage/MISSING_ASSETS.txt" ]]; then
+    printf '\\nSome references could not be retrieved during export. See the embedded MISSING_ASSETS.txt.\\n' >>"$stage/README.txt"
+fi
+
 echo "Packing the place, player, Studio content and cache into one executable…"
 "$pack_tool" "$player_bin" "$stage" "$packed_tmp"
 chmod +x "$packed_tmp"
