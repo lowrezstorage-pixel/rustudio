@@ -354,6 +354,7 @@ mod tests {
         fs::create_dir_all(bundle.join("studio/content/fonts/families")).unwrap();
         fs::create_dir_all(bundle.join("cache/assets")).unwrap();
         fs::write(bundle.join("place.rbxl"), b"place bytes").unwrap();
+        fs::write(bundle.join("studio/ExtraContent/scripts/PlayerScripts/Runtime.luau"), b"-- player script").unwrap();
         fs::write(bundle.join("cache/assets/123_vlatest.bin"), b"texture bytes").unwrap();
         fs::write(bundle.join("studio/content/fonts/families/font.json"), b"font").unwrap();
         let stub = root.join("player-stub");
