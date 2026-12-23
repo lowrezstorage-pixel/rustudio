@@ -154,7 +154,7 @@ impl ExportJobs {
         ctx: egui::Context,
         account: Option<rustudio_core::assets::SharedClient>,
         cached_assets: HashMap<rustudio_core::assets::AssetRef, Arc<Vec<u8>>>,
-        standalone_options: Option<crate::standalone_export::Options>,
+        standalone_options: Option<crate::file_dialog::StandaloneOptions>,
     ) -> Result<(), String> {
         if self.busy() { return Err("An export is already running".into()); }
         // WeakDom::clone keeps IDs and the shared property maps. Taking the
