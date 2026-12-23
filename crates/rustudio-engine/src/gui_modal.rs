@@ -151,6 +151,16 @@ pub fn modal_shown(d: &Document, layout: &GuiLayoutMap) -> bool {
         .any(|container| container_has_modal_button(d, layout, container))
 }
 
+/// Whether a shown Modal button overrides MouseBehavior for this frame.
+/// Roblox gives the right mouse button priority over the Modal override.
+pub fn modal_overrides_mouse_lock(
+    d: &Document,
+    layout: &GuiLayoutMap,
+    secondary_down: bool,
+) -> bool {
+    !secondary_down && modal_shown(d, layout)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -263,6 +273,14 @@ mod tests {
         layout.insert(csg, gb([0.0, 0.0], [800.0, 600.0]));
         layout.insert(cb, gb([0.0, 0.0], [800.0, 600.0]));
         assert!(modal_shown(&d, &layout), "CoreGui Modal button");
+        assert!(
+            modal_overrides_mouse_lock(&d, &layout, false),
+            "a shown Modal button releases the mouse lock"
+        );
+        assert!(
+            !modal_overrides_mouse_lock(&d, &layout, true),
+            "holding the right mouse button keeps its lock priority"
+        );
         set(&mut d, cb, "Visible", Variant::Bool(false));
         assert!(!modal_shown(&d, &layout), "CoreGui Modal button hidden");
     }
