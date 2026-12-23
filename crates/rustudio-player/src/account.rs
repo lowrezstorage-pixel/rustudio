@@ -198,7 +198,12 @@ impl Account {
 
     /// Fetches the avatar in the background (once per sign-in unless asked again).
     pub fn load_avatar(&mut self) {
-        if !self.signed_in() || self.avatar_loading {
+        // Contained exports may opt out of loading the launching player's
+        // appearance while retaining the Roblox session for online assets.
+        if std::env::var_os("RUSTUDIO_NO_PLAYER_AVATAR").is_some()
+            || !self.signed_in()
+            || self.avatar_loading
+        {
             return;
         }
         self.avatar_requested = true;

@@ -444,6 +444,9 @@ pub struct Editor {
     pub plugin_store: crate::plugin_store::manager::PluginManager,
     /// Open / save file dialogs, run off the UI thread (src/file_dialog.rs).
     pub dialogs: crate::file_dialog::Dialogs,
+    /// File > Build Standalone Game: player, content and avatar options.
+    #[cfg(not(any(target_arch = "wasm32", target_os = "ios", target_os = "android")))]
+    pub standalone_export_dialog: Option<crate::standalone_export::DialogState>,
     #[cfg(not(target_arch = "wasm32"))]
     export_jobs: crate::export_progress::ExportJobs,
     /// Background raw asset export (Sound/Image/Mesh/Animation) completion channel.
@@ -867,6 +870,8 @@ impl RustudioApp {
         let mut ed = Box::new(Editor {
             game: Game::new(render_state),
             dialogs: crate::file_dialog::Dialogs::new(egui_ctx.clone()),
+            #[cfg(not(any(target_arch = "wasm32", target_os = "ios", target_os = "android")))]
+            standalone_export_dialog: None,
             #[cfg(not(target_arch = "wasm32"))]
             export_jobs: Default::default(),
             #[cfg(not(target_arch = "wasm32"))]
@@ -2248,7 +2253,18 @@ impl Editor {
                 #[cfg(target_arch = "wasm32")]
                 let _ = (selection, document, path);
             }
-            Purpose::ExportStandalone { document } => {
+            #[cfg(not(any(target_arch = "wasm32", target_os = "ios", target_os = "android")))]
+            Purpose::StandaloneAssetsFolder { document } => {
+                if self.game.doc.id != document {
+                    self.warn("Local assets folder selection cancelled: document changed");
+                } else if let Some(dialog) = self.standalone_export_dialog.as_mut() {
+                    dialog.local_assets_folder = Some(path);
+                }
+            }
+            #[cfg(any(target_arch = "wasm32", target_os = "ios", target_os = "android"))]
+            Purpose::StandaloneAssetsFolder { document: _ } => { let _ = path; }
+            #[cfg(not(any(target_arch = "wasm32", target_os = "ios", target_os = "android")))]
+            Purpose::ExportStandalone { document, options } => {
                 #[cfg(not(any(target_arch = "wasm32", target_os = "ios", target_os = "android")))]
                 if self.game.doc.id != document {
                     self.error("Standalone export cancelled: document changed");
@@ -2269,11 +2285,13 @@ impl Editor {
                         output = parent.join(filename);
                         suffix += 1;
                     }
-                    self.start_export(Vec::new(), output, crate::export_progress::Format::Standalone);
+                    self.start_export_with_standalone_options(
+                        Vec::new(), output, crate::export_progress::Format::Standalone, Some(options),
+                    );
                 }
-                #[cfg(any(target_arch = "wasm32", target_os = "ios", target_os = "android"))]
-                let _ = (document, path);
             }
+            #[cfg(any(target_arch = "wasm32", target_os = "ios", target_os = "android"))]
+            Purpose::ExportStandalone { document: _, options: _ } => { let _ = path; }
             Purpose::ExportAssetFile { uri, unwrap_decal } => {
                 #[cfg(not(target_arch = "wasm32"))]
                 {
@@ -2759,6 +2777,17 @@ impl Editor {
 
     #[cfg(not(target_arch = "wasm32"))]
     fn start_export(&mut self, selection: Vec<Ref>, path: PathBuf, format: crate::export_progress::Format) {
+        self.start_export_with_standalone_options(selection, path, format, None);
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    fn start_export_with_standalone_options(
+        &mut self,
+        selection: Vec<Ref>,
+        path: PathBuf,
+        format: crate::export_progress::Format,
+        standalone_options: Option<crate::file_dialog::StandaloneOptions>,
+    ) {
         let Some(ctx) = self.dialogs.ctx.clone() else { self.error("Export UI context unavailable"); return; };
         let account = self.game.account.shared_client();
         #[cfg(not(any(target_arch = "wasm32", target_os = "ios", target_os = "android")))]
@@ -2770,7 +2799,11 @@ impl Editor {
         };
         #[cfg(any(target_arch = "wasm32", target_os = "ios", target_os = "android"))]
         let cached_assets = Default::default();
-        if let Err(e) = self.export_jobs.start(&self.game.doc, selection, path, format, ctx, account, cached_assets) { self.error(e); }
+        if let Err(e) = self.export_jobs.start(
+            &self.game.doc, selection, path, format, ctx, account, cached_assets, standalone_options,
+        ) {
+            self.error(e);
+        }
     }
 
     pub fn save_selection(&mut self) {
@@ -2906,17 +2939,121 @@ impl Editor {
             self.warn("Wait for the Roblox account check to finish before building the standalone game");
             return;
         }
-        use crate::file_dialog::{Kind, Purpose};
-        let stem = crate::mesh_export::sanitized_base_name(&self.game.doc.title);
-        let filename = if cfg!(windows) { format!("{stem}.exe") } else { stem };
-        let dialog = rfd::AsyncFileDialog::new()
-            .set_title("Save contained standalone game")
-            .set_file_name(&filename);
-        self.dialogs.start(
-            Purpose::ExportStandalone { document: self.game.doc.id },
-            dialog,
-            Kind::SaveFile,
-        );
+        self.standalone_export_dialog = Some(crate::standalone_export::DialogState::new(
+            self.game.doc.id,
+            &self.game.doc.title,
+        ));
+    }
+
+    #[cfg(not(any(target_arch = "wasm32", target_os = "ios", target_os = "android")))]
+    fn standalone_export_ui(&mut self, ctx: &egui::Context) {
+        enum Action {
+            Browse(u64),
+            Build {
+                document: u64,
+                executable_name: String,
+                options: crate::file_dialog::StandaloneOptions,
+            },
+            Cancel,
+        }
+
+        let Some(dialog) = self.standalone_export_dialog.as_mut() else {
+            return;
+        };
+        let mut open = true;
+        let mut action = None;
+        egui::Window::new("Build Standalone Game")
+            .id(egui::Id::new("standalone_export_options"))
+            .collapsible(false)
+            .resizable(false)
+            .default_width(460.0)
+            .open(&mut open)
+            .show(ctx, |ui| {
+                ui.label("Executable name");
+                ui.add(
+                    egui::TextEdit::singleline(&mut dialog.executable_name)
+                        .desired_width(f32::INFINITY)
+                        .hint_text("my-game"),
+                );
+                ui.add_space(8.0);
+                ui.label("Local assets for rbxasset://");
+                ui.label("Choose a folder whose contents mirror the paths used by your game's rbxasset:// references (for example, sounds/ and textures/).");
+                let mut folder_text = dialog.local_assets_folder.as_ref()
+                    .map(|p| p.display().to_string())
+                    .unwrap_or_else(|| "Not selected — built-in Studio content only".to_string());
+                ui.add(
+                    egui::TextEdit::singleline(&mut folder_text)
+                        .desired_width(f32::INFINITY)
+                        .interactive(false),
+                );
+                ui.horizontal(|ui| {
+                    if ui.button("Choose folder…").clicked() {
+                        action = Some(Action::Browse(dialog.document));
+                    }
+                    if dialog.local_assets_folder.is_some() && ui.button("Clear").clicked() {
+                        dialog.local_assets_folder = None;
+                    }
+                });
+                ui.add_space(8.0);
+                ui.checkbox(
+                    &mut dialog.use_current_avatar,
+                    "Use the current player's Roblox avatar",
+                );
+                ui.label("When enabled, the player loads the avatar belonging to the Roblox account signed in on the computer running the executable. Account credentials are never bundled.");
+                ui.separator();
+                ui.horizontal(|ui| {
+                    if ui.button("Build executable").clicked() {
+                        action = Some(Action::Build {
+                            document: dialog.document,
+                            executable_name: dialog.executable_name.clone(),
+                            options: dialog.options(),
+                        });
+                    }
+                    if ui.button("Cancel").clicked() {
+                        action = Some(Action::Cancel);
+                    }
+                });
+            });
+        if !open || matches!(action.as_ref(), Some(Action::Cancel)) {
+            self.standalone_export_dialog = None;
+            return;
+        }
+        match action {
+            Some(Action::Browse(document)) => {
+                use crate::file_dialog::{Kind, Purpose};
+                let picker = rfd::AsyncFileDialog::new()
+                    .set_title("Choose local rbxasset:// assets folder");
+                if !self.dialogs.start(
+                    Purpose::StandaloneAssetsFolder { document },
+                    picker,
+                    Kind::PickFolder,
+                ) {
+                    self.warn("Another file dialog is already open");
+                }
+            }
+            Some(Action::Build { document, executable_name, options }) => {
+                use crate::file_dialog::{Kind, Purpose};
+                let mut name = executable_name.trim().to_string();
+                if cfg!(windows) && name.to_ascii_lowercase().ends_with(".exe") {
+                    name.truncate(name.len() - 4);
+                }
+                let stem = crate::mesh_export::sanitized_base_name(&name);
+                let filename = if cfg!(windows) { format!("{stem}.exe") } else { stem };
+                let save = rfd::AsyncFileDialog::new()
+                    .set_title("Save contained standalone game")
+                    .set_file_name(&filename);
+                if self.dialogs.start(
+                    Purpose::ExportStandalone { document, options },
+                    save,
+                    Kind::SaveFile,
+                ) {
+                    self.standalone_export_dialog = None;
+                } else {
+                    self.warn("Another file dialog is already open");
+                }
+            }
+            Some(Action::Cancel) | None => {}
+        }
     }
 
     pub(crate) fn export_bundle(&mut self) {
@@ -6971,6 +7108,8 @@ impl RustudioApp {
             }
             ed.mcp_windows(&ctx);
             ed.mcp_tick(&ctx);
+            #[cfg(not(any(target_arch = "wasm32", target_os = "ios", target_os = "android")))]
+            ed.standalone_export_ui(&ctx);
             #[cfg(not(target_arch = "wasm32"))]
             ed.export_jobs.modal(&ctx, true);
             if ed.harness.run.screenshot.is_some() {
@@ -7947,6 +8086,8 @@ impl RustudioApp {
         } else {
             crate::android_bridge::sync_web_text_rects(&[], &[]);
         }
+        #[cfg(not(any(target_arch = "wasm32", target_os = "ios", target_os = "android")))]
+        ed.standalone_export_ui(&ctx);
         #[cfg(not(target_arch = "wasm32"))]
         ed.export_jobs.modal(&ctx, rustudio_core::rustudio_settings::mobile_ui());
         finish_mobile_ime_and_clipboard(&ctx);

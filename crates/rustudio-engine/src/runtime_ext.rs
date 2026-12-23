@@ -6118,13 +6118,6 @@ fn character_root(d: &Document, player: Ref) -> Option<Vec3> {
     rustudio_render::scene::xform_of(d, root).map(|x| x.pos)
 }
 
-fn sound_key_of(r: Ref) -> u64 {
-    use std::hash::{Hash, Hasher};
-    let mut h = std::collections::hash_map::DefaultHasher::new();
-    r.hash(&mut h);
-    h.finish() % 1_000_000_000
-}
-
 /// A parentless instance of any class (Mouse, Tween, AnimationTrack…).
 pub fn create_any(lua: &Lua, class: &str) -> mlua::Result<Ref> {
     // The engine's mice keep the default Name "Instance" (Studio 0.747: REE
@@ -13326,10 +13319,35 @@ fn call_inner(lua: &Lua, name: &str, this: Ref, args: &MultiValue, domains: u16)
         }
         "RemoveDefaultLoadingScreen" => none(),
         "RegisterKeyframeSequence" | "RegisterActiveKeyframeSequence" => {
-            // A temporary content id for the sequence (Studio hands out a hash id).
+            // These methods used to return a bare rbxtemp:// hash without
+            // adding the sequence to library.luau's registry. Animator loads
+            // temporary clips through that registry, so the ID looked valid
+            // but no track could ever resolve its keyframes.
+            let active = name == "RegisterActiveKeyframeSequence";
+            let studio: bool = lua
+                .load("return game:GetService('RunService'):IsStudio()")
+                .eval()?;
+            if !studio {
+                return Err(rt_err(if active {
+                    "Usage error: RegisterActiveKeyframeSequence can only be used in Solo mode."
+                } else {
+                    "Usage error: RegisterKeyframeSequence can only be called in Studio."
+                }));
+            }
             let seq = opt_inst(&arg(args, 1))
                 .ok_or_else(|| rt_err(format!("{name}: KeyframeSequence expected")))?;
-            let id = format!("rbxtemp://{}", sound_key_of(seq));
+            let class = inst_meta(lua, seq)?.0;
+            if !rustudio_core::doc::is_a(&class, "KeyframeSequence") {
+                return Err(rt_err(format!("{name}: KeyframeSequence expected")));
+            }
+            static NEXT_LOCAL_KEYFRAME_ID: std::sync::atomic::AtomicU64 =
+                std::sync::atomic::AtomicU64::new(1);
+            let id = format!(
+                "rbxtemp://kfs/rustudio-{}",
+                NEXT_LOCAL_KEYFRAME_ID.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+            );
+            let register: Function = lua.globals().get("__rs_anim_register")?;
+            register.call::<()>((id.clone(), inst_value(lua, seq)?))?;
             one(Value::String(lua.create_string(id)?))
         }
         "CreateMeshPartAsync" => {

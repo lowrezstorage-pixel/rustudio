@@ -15,6 +15,21 @@ use rustudio_core::ios_dialog as rfd;
 
 use rbx_dom_weak::types::Ref;
 
+/// Settings carried from the standalone-game builder into its export job.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct StandaloneOptions {
+    /// Extra files overlaid on the executable's bundled content folder.
+    pub local_assets_folder: Option<PathBuf>,
+    /// Load the signed-in user's avatar when the player starts.
+    pub use_current_avatar: bool,
+}
+
+impl Default for StandaloneOptions {
+    fn default() -> Self {
+        Self { local_assets_folder: None, use_current_avatar: true }
+    }
+}
+
 /// What the chosen path is for.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Purpose {
@@ -27,8 +42,13 @@ pub enum Purpose {
     /// The selection when the dialog opened.
     SaveSelection { selection: Vec<Ref>, document: u64 },
     ExportBundle { selection: Vec<Ref>, document: u64 },
-    /// File > Build Offline Standalone Game: folder selected for the open place.
-    ExportStandalone { document: u64 },
+    /// Folder containing additional rbxasset:// content for a standalone game.
+    StandaloneAssetsFolder { document: u64 },
+    /// Destination for a configured contained standalone game.
+    ExportStandalone {
+        document: u64,
+        options: StandaloneOptions,
+    },
     ExportObj { selection: Vec<Ref>, document: u64 },
     ExportGltf { selection: Vec<Ref>, document: u64 },
     /// Explorer > Save / Export > Export Audio/Image/Mesh/Animation raw file.

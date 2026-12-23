@@ -29,6 +29,11 @@ fn main() -> eframe::Result<()> {
         // AssetStore, then Roblox is a fallback when the network is available.
         std::env::remove_var("RUSTUDIO_OFFLINE");
         std::env::remove_var("RUSTUDIO_NO_SESSION");
+        if root.join("NO_CURRENT_AVATAR").is_file() {
+            std::env::set_var("RUSTUDIO_NO_PLAYER_AVATAR", "1");
+        } else {
+            std::env::remove_var("RUSTUDIO_NO_PLAYER_AVATAR");
+        }
         let place = if root.join("place.rbxl").is_file() {
             root.join("place.rbxl")
         } else {
