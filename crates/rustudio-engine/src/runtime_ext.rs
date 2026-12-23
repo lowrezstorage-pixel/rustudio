@@ -6118,13 +6118,6 @@ fn character_root(d: &Document, player: Ref) -> Option<Vec3> {
     rustudio_render::scene::xform_of(d, root).map(|x| x.pos)
 }
 
-fn sound_key_of(r: Ref) -> u64 {
-    use std::hash::{Hash, Hasher};
-    let mut h = std::collections::hash_map::DefaultHasher::new();
-    r.hash(&mut h);
-    h.finish() % 1_000_000_000
-}
-
 /// A parentless instance of any class (Mouse, Tween, AnimationTrack…).
 pub fn create_any(lua: &Lua, class: &str) -> mlua::Result<Ref> {
     // The engine's mice keep the default Name "Instance" (Studio 0.747: REE
