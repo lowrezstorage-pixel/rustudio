@@ -48,22 +48,6 @@ const STUDIO_CONTENT_DIRS: &[&str] = &[
 
 const THUMBNAILS_BATCH_URL: &str = "https://thumbnails.roblox.com/v1/batch";
 
-/// Options selected in Studio's standalone-game builder.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) struct Options {
-    /// Contents of this folder are overlaid onto the bundled content root,
-    /// which is what rbxasset:// URIs resolve against.
-    pub local_assets_folder: Option<PathBuf>,
-    /// Let the player load the signed-in local user's Roblox avatar.
-    pub use_current_avatar: bool,
-}
-
-impl Default for Options {
-    fn default() -> Self {
-        Self { local_assets_folder: None, use_current_avatar: true }
-    }
-}
-
 /// UI state for the Studio standalone-game builder.
 #[derive(Clone, Debug)]
 pub(crate) struct DialogState {
@@ -83,8 +67,8 @@ impl DialogState {
         }
     }
 
-    pub(crate) fn options(&self) -> Options {
-        Options {
+    pub(crate) fn options(&self) -> crate::file_dialog::StandaloneOptions {
+        crate::file_dialog::StandaloneOptions {
             local_assets_folder: self.local_assets_folder.clone(),
             use_current_avatar: self.use_current_avatar,
         }
@@ -131,7 +115,7 @@ pub(crate) fn build(
     destination: &Path,
     account: Option<SharedClient>,
     cached_assets: HashMap<AssetRef, Arc<Vec<u8>>>,
-    options: Options,
+    options: crate::file_dialog::StandaloneOptions,
 ) -> Result<String, String> {
     if doc.kind != DocKind::Place {
         return Err("Standalone game export requires a place, not a model.".into());
@@ -804,7 +788,7 @@ fn write_readme(
     root: &Path,
     authenticated: bool,
     missing_count: usize,
-    options: &Options,
+    options: &crate::file_dialog::StandaloneOptions,
 ) -> Result<(), String> {
     let account_note = if authenticated {
         "Build-time dependency collection used the Roblox account signed in to Studio."
