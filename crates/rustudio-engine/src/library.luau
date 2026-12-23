@@ -666,7 +666,7 @@ end
 -- it). Play / Stop / AdjustWeight fade over fadeTime (0.1 s default). A
 -- track whose asset is still downloading has Length 0 and starts once it
 -- arrives; one that can't be loaded stays at Length 0 and moves nothing.
-local registered, reg_seq = {}, 0 -- "rbxtemp://kfs/n" → KeyframeSequence
+local registered, reg_seq = {}, 0 -- temporary AnimationId → locally registered clip
 local sequences = {} -- AnimationId → parsed sequence, or false
 
 -- KeyframeSequenceProvider registration is a native provider method
