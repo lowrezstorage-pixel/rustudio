@@ -445,6 +445,7 @@ pub struct Editor {
     /// Open / save file dialogs, run off the UI thread (src/file_dialog.rs).
     pub dialogs: crate::file_dialog::Dialogs,
     /// File > Build Standalone Game: player, content and avatar options.
+    #[cfg(not(any(target_arch = "wasm32", target_os = "ios", target_os = "android")))]
     pub standalone_export_dialog: Option<crate::standalone_export::DialogState>,
     #[cfg(not(target_arch = "wasm32"))]
     export_jobs: crate::export_progress::ExportJobs,
@@ -869,6 +870,7 @@ impl RustudioApp {
         let mut ed = Box::new(Editor {
             game: Game::new(render_state),
             dialogs: crate::file_dialog::Dialogs::new(egui_ctx.clone()),
+            #[cfg(not(any(target_arch = "wasm32", target_os = "ios", target_os = "android")))]
             standalone_export_dialog: None,
             #[cfg(not(target_arch = "wasm32"))]
             export_jobs: Default::default(),
@@ -2251,6 +2253,7 @@ impl Editor {
                 #[cfg(target_arch = "wasm32")]
                 let _ = (selection, document, path);
             }
+            #[cfg(not(any(target_arch = "wasm32", target_os = "ios", target_os = "android")))]
             Purpose::StandaloneAssetsFolder { document } => {
                 if self.game.doc.id != document {
                     self.warn("Local assets folder selection cancelled: document changed");
@@ -2258,6 +2261,9 @@ impl Editor {
                     dialog.local_assets_folder = Some(path);
                 }
             }
+            #[cfg(any(target_arch = "wasm32", target_os = "ios", target_os = "android"))]
+            Purpose::StandaloneAssetsFolder { document: _ } => { let _ = path; }
+            #[cfg(not(any(target_arch = "wasm32", target_os = "ios", target_os = "android")))]
             Purpose::ExportStandalone { document, options } => {
                 #[cfg(not(any(target_arch = "wasm32", target_os = "ios", target_os = "android")))]
                 if self.game.doc.id != document {
@@ -2283,9 +2289,9 @@ impl Editor {
                         Vec::new(), output, crate::export_progress::Format::Standalone, Some(options),
                     );
                 }
-                #[cfg(any(target_arch = "wasm32", target_os = "ios", target_os = "android"))]
-                let _ = (document, path, options);
             }
+            #[cfg(any(target_arch = "wasm32", target_os = "ios", target_os = "android"))]
+            Purpose::ExportStandalone { document: _, options: _ } => { let _ = path; }
             Purpose::ExportAssetFile { uri, unwrap_decal } => {
                 #[cfg(not(target_arch = "wasm32"))]
                 {
@@ -2780,7 +2786,7 @@ impl Editor {
         selection: Vec<Ref>,
         path: PathBuf,
         format: crate::export_progress::Format,
-        standalone_options: Option<crate::standalone_export::Options>,
+        standalone_options: Option<crate::file_dialog::StandaloneOptions>,
     ) {
         let Some(ctx) = self.dialogs.ctx.clone() else { self.error("Export UI context unavailable"); return; };
         let account = self.game.account.shared_client();
@@ -2946,7 +2952,7 @@ impl Editor {
             Build {
                 document: u64,
                 executable_name: String,
-                options: crate::standalone_export::Options,
+                options: crate::file_dialog::StandaloneOptions,
             },
             Cancel,
         }
