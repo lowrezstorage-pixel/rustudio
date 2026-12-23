@@ -16,12 +16,18 @@ use rustudio_core::ios_dialog as rfd;
 use rbx_dom_weak::types::Ref;
 
 /// Settings carried from the standalone-game builder into its export job.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct StandaloneOptions {
     /// Extra files overlaid on the executable's bundled content folder.
     pub local_assets_folder: Option<PathBuf>,
     /// Load the signed-in user's avatar when the player starts.
     pub use_current_avatar: bool,
+}
+
+impl Default for StandaloneOptions {
+    fn default() -> Self {
+        Self { local_assets_folder: None, use_current_avatar: true }
+    }
 }
 
 /// What the chosen path is for.
