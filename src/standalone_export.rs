@@ -83,7 +83,7 @@ impl DialogState {
         }
     }
 
-    fn options(&self) -> Options {
+    pub(crate) fn options(&self) -> Options {
         Options {
             local_assets_folder: self.local_assets_folder.clone(),
             use_current_avatar: self.use_current_avatar,
