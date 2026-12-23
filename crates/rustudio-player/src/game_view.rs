@@ -998,9 +998,8 @@ impl Game {
         // right button is down (gui_modal.rs; asked only while the game
         // wants a lock).
         let behavior = if behavior != 0
-            && !ctx.input(|i| i.pointer.secondary_down())
             && self.play.as_ref().is_some_and(|s| s.showing == rustudio_engine::runtime::Side::Client)
-            && rustudio_engine::gui_modal::modal_shown(&self.doc, &self.gui.layout)
+            && rustudio_engine::gui_modal::modal_overrides_mouse_lock(&self.doc, &self.gui.layout, rmb_down)
         {
             0
         } else {
@@ -4690,6 +4689,35 @@ impl Game {
             }
             false
         }
+
+        // update_game_mouse runs before this GUI pass, so its layout check can
+        // be one frame behind. Re-check after layout/input has run and release
+        // an existing OS grab immediately when a Modal button is now visible.
+        if show_gui
+            && !env_no_gui()
+            && self
+                .play
+                .as_ref()
+                .is_some_and(|s| s.showing == rustudio_engine::runtime::Side::Client)
+            && rustudio_engine::gui_modal::modal_overrides_mouse_lock(
+                &self.doc,
+                &self.gui.layout,
+                ctx.input(|i| i.pointer.secondary_down()),
+            )
+        {
+            if let Some(g) = self.game_grab.take() {
+                self.release_game_grab(ctx, &g, "game-grab:modal-button");
+            }
+            let hidden = self.play.as_ref().is_some_and(|s| !s.mouse_icon);
+            if hidden != self.game_cursor_hidden {
+                self.game_cursor_hidden = hidden;
+                self.cursor_cmd(
+                    ctx,
+                    egui::ViewportCommand::CursorVisible(!hidden),
+                    if hidden { "game-cursor:hide" } else { "game-cursor:show" },
+                );
+            }
+        }
     }
 
     pub fn render_viewport_frames(&mut self, extra: &std::collections::HashMap<Ref, Request>) {
@@ -6965,8 +6993,11 @@ impl Game {
             let mut behavior = win.mouse_behavior;
             let mut icon = win.mouse_icon;
             if behavior != 0
-                && !ctx.input(|i| i.pointer.secondary_down())
-                && rustudio_engine::gui_modal::modal_shown(&win.doc, &win.gui.layout)
+                && rustudio_engine::gui_modal::modal_overrides_mouse_lock(
+                    &win.doc,
+                    &win.gui.layout,
+                    ctx.input(|i| i.pointer.secondary_down()),
+                )
             {
                 behavior = 0;
             }
@@ -7640,6 +7671,41 @@ impl Game {
             let show_core_gui = *show_core_gui;
             let mut took = false;
             if let Some(win) = play.as_mut().and_then(|s| s.client_windows.get_mut(idx)) {
+                if std::env::var_os("RUSTUDIO_NO_GUI").is_none()
+                    && rustudio_engine::gui_modal::modal_overrides_mouse_lock(
+                        &win.doc,
+                        &win.gui.layout,
+                        ctx.input(|i| i.pointer.secondary_down()),
+                    )
+                {
+                    if let Some(g) = win.game_grab.take() {
+                        #[cfg(not(target_arch = "wasm32"))]
+                        for c in rustudio_engine::mouse_lock::release(g.start, g.confined) {
+                            match c {
+                                rustudio_engine::mouse_lock::Cmd::Release => {
+                                    ctx.send_viewport_cmd(V::CursorGrab(CursorGrab::None))
+                                }
+                                rustudio_engine::mouse_lock::Cmd::MoveTo(p) => {
+                                    ctx.send_viewport_cmd(V::CursorPosition(p))
+                                }
+                            }
+                        }
+                        #[cfg(target_arch = "wasm32")]
+                        {
+                            let _ = g;
+                            web_set_pointer_lock(win.client_id, false);
+                        }
+                    }
+                    let hidden = !win.mouse_icon;
+                    if hidden != win.cursor_hidden {
+                        win.cursor_hidden = hidden;
+                        rustudio_engine::mouse_lock::set_cursor_visible(!hidden);
+                        #[cfg(not(target_arch = "wasm32"))]
+                        ctx.send_viewport_cmd(V::CursorVisible(!hidden));
+                        #[cfg(target_arch = "wasm32")]
+                        rustudio_core::studio_vfs::set_cursor_visible(!hidden);
+                    }
+                }
                 if std::env::var_os("RUSTUDIO_NO_GUI").is_none() {
                     let (image, at) = if lock_center_held {
                         (
