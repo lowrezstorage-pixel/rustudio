@@ -2708,14 +2708,16 @@ impl Game {
             self.log_cleared = true;
             self.log_drained = 0;
         }
-        // The local player is the signed-in account (identity and avatar),
-        // as in Studio: a session check still running at Play is waited for.
+        // The local player is the signed-in account (identity and, when
+        // enabled by the standalone build, avatar), as in Studio.
         if mode == RunMode::Play && !multi_client {
-            // Wait for the signed-in user's avatar before scripts start, even
-            // when CharacterAutoLoads is false: scripts commonly call
-            // Players:GetHumanoidDescriptionFromUserId in PlayerAdded for lobby
-            // or class-preview rigs.
-            for (level, text) in self.account.settle_for_play(std::time::Duration::from_secs(20), true) {
+            let load_player_avatar = std::env::var_os("RUSTUDIO_NO_PLAYER_AVATAR").is_none();
+            // Wait for the signed-in user's avatar before scripts start when
+            // this build has enabled it, even with CharacterAutoLoads off.
+            for (level, text) in self.account.settle_for_play(
+                std::time::Duration::from_secs(20),
+                load_player_avatar,
+            ) {
                 self.push_log(level, text);
             }
         }
