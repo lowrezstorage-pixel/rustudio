@@ -3008,7 +3008,7 @@ impl Editor {
                     }
                 });
             });
-        if !open || matches!(action, Some(Action::Cancel)) {
+        if !open || matches!(action.as_ref(), Some(Action::Cancel)) {
             self.standalone_export_dialog = None;
             return;
         }
