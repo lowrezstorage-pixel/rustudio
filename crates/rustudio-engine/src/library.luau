@@ -1211,7 +1211,7 @@ local function load_sequence(id)
     -- and never read back from Lua; only keep curves or registered entries.
     -- Never permanently poison `sequences[id] = false` on network/download failure
     -- so subsequent LoadAnimation calls can retry after transient errors.
-    if seq and not seq.curve and not registered[id] then
+    if seq and not seq.curve and not registered[id] and not temporary then
         return seq
     end
     if seq then
