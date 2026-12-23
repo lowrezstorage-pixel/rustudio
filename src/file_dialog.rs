@@ -15,6 +15,15 @@ use rustudio_core::ios_dialog as rfd;
 
 use rbx_dom_weak::types::Ref;
 
+/// Settings carried from the standalone-game builder into its export job.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct StandaloneOptions {
+    /// Extra files overlaid on the executable's bundled content folder.
+    pub local_assets_folder: Option<PathBuf>,
+    /// Load the signed-in user's avatar when the player starts.
+    pub use_current_avatar: bool,
+}
+
 /// What the chosen path is for.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Purpose {
@@ -32,7 +41,7 @@ pub enum Purpose {
     /// Destination for a configured contained standalone game.
     ExportStandalone {
         document: u64,
-        options: crate::standalone_export::Options,
+        options: StandaloneOptions,
     },
     ExportObj { selection: Vec<Ref>, document: u64 },
     ExportGltf { selection: Vec<Ref>, document: u64 },
