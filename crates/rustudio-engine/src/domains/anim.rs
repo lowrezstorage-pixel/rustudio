@@ -1791,6 +1791,28 @@ pub fn install(lua: &Lua) -> mlua::Result<()> {
             Ok((inst_value(lua, r)?, false))
         })?,
     )?;
+    // A KeyframeSequence registered in another Runtime/Actor VM is carried
+    // by its temporary id. Materialize its process-wide serialized snapshot
+    // in this DataModel so both the provider API and Animator can resolve it.
+    lua.globals().set(
+        "__rs_anim_generated_asset",
+        lua.create_function(|lua, id: String| {
+            let Some(bytes) = rustudio_core::assets::generated(&id) else {
+                return Ok(Value::Nil);
+            };
+            let Ok(mut tmp) = rustudio_core::doc::Document::decode(&bytes) else {
+                return Ok(Value::Nil);
+            };
+            let r = super::super::ext::create_any(lua, "Model")?;
+            {
+                let mut w = world(lua)?;
+                for child in tmp.root().children().to_vec() {
+                    tmp.transfer(child, &mut w.dm().dom, r);
+                }
+            }
+            Ok(inst_value(lua, r)?)
+        })?,
+    )?;
     // StarterPlayer.AvatarJointUpgrade (rig.rs) and the upgraded joint
     // builder, for BuildRigFromAttachments / ReplaceBodyPartR15.
     lua.globals().set(
