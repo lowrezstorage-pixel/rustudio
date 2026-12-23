@@ -27,8 +27,13 @@ pub enum Purpose {
     /// The selection when the dialog opened.
     SaveSelection { selection: Vec<Ref>, document: u64 },
     ExportBundle { selection: Vec<Ref>, document: u64 },
-    /// File > Build Offline Standalone Game: folder selected for the open place.
-    ExportStandalone { document: u64 },
+    /// Folder containing additional rbxasset:// content for a standalone game.
+    StandaloneAssetsFolder { document: u64 },
+    /// Destination for a configured contained standalone game.
+    ExportStandalone {
+        document: u64,
+        options: crate::standalone_export::Options,
+    },
     ExportObj { selection: Vec<Ref>, document: u64 },
     ExportGltf { selection: Vec<Ref>, document: u64 },
     /// Explorer > Save / Export > Export Audio/Image/Mesh/Animation raw file.
