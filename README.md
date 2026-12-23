@@ -136,9 +136,12 @@ cargo build --release
 - **Web:** see [docs/WEB.md](docs/WEB.md) (`wasi-sdk` + `trunk`).
 - **Contained standalone game export:** from the Studio GUI, open a place and
   choose **File → Build Standalone Game…**. Save the resulting single
-  executable file (a `.exe` on Windows). The executable contains the player,
-  place, required Studio content, cached assets and its own extraction/launch
-  logic; there are no adjacent asset folders or launcher scripts.
+  executable file (a `.exe` on Windows). The builder lets you name the
+  executable, optionally merge a local assets folder into the bundled
+  `rbxasset://` content directory, and choose whether the launching player's
+  Roblox avatar should load. The executable contains the player, place,
+  required Studio content, cached assets and its own extraction/launch logic;
+  there are no adjacent asset folders or launcher scripts.
   The builder reuses assets already loaded in the editor, then tries to
   retrieve statically discovered dependencies with the Roblox account signed
   in to Studio. It also scans downloaded binary models for nested textures,
@@ -154,6 +157,10 @@ cargo build --release
   The CLI equivalents create one executable too:
   `tools/export-standalone.ps1 place.rbxl my-game.exe` on Windows and
   `tools/export-standalone.sh place.rbxl my-game` on Linux/macOS.
+  Local animation testing also supports
+  `KeyframeSequenceProvider:RegisterKeyframeSequence()` and
+  `RegisterActiveKeyframeSequence()`: their temporary, in-memory IDs can be
+  assigned to `Animation.AnimationId` and played without publishing the clip.
   During Play, open the in-game menu → **Settings → Frame Rate Limit** to
   choose Display refresh, Unlimited, or a fixed FPS cap (30–360 FPS). The
   setting is saved with rustudio's local preferences.
