@@ -4524,7 +4524,7 @@ impl Game {
         self.multi_touch_frame_events.clear();
         // (The open legacy egui menu covers the game's GUIs: they get no input.
         // CoreScripts' SettingsHub is drawn by `gui` itself, so `gui.input` must run.)
-        if playing && !menu_open && !rustudio_core::profiler::pixel_inspect::armed() {
+        let took = if playing && !menu_open && !rustudio_core::profiler::pixel_inspect::armed() {
             let vp_layer = resp.layer_id;
             let modal_open = ctx.memory(|m| m.top_modal_layer()).is_some()
                 || egui::Popup::is_any_open(ctx)
@@ -4718,6 +4718,7 @@ impl Game {
                 );
             }
         }
+        took
     }
 
     pub fn render_viewport_frames(&mut self, extra: &std::collections::HashMap<Ref, Request>) {
