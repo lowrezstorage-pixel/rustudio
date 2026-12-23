@@ -73,6 +73,61 @@ fn shown(d: &Document, layout: &GuiLayoutMap, lc: Ref, button: Ref) -> bool {
     rect(layout, lc).and_then(|r| clip(area, r)).is_some()
 }
 
+/// Whether this ScreenGui contains a visible Modal button. Nested ScreenGuis
+/// are separate roots and are checked separately by `modal_shown`.
+fn screen_has_modal_button(d: &Document, layout: &GuiLayoutMap, screen: Ref) -> bool {
+    let Some(root) = d.dom.get_by_ref(screen) else { return false };
+    let mut stack: Vec<Ref> = root.children().to_vec();
+    while let Some(r) = stack.pop() {
+        let Some(inst) = d.dom.get_by_ref(r) else { continue };
+        // A nested ScreenGui has its own Enabled state and canvas. Do not let
+        // a button in a disabled child root unlock the cursor via its parent.
+        if inst.class == "ScreenGui" {
+            continue;
+        }
+        if doc::is_a(&inst.class, "GuiButton")
+            && matches!(inst.properties.get(&rbx_dom_weak::ustr("Modal")), Some(Variant::Bool(true)))
+            && shown(d, layout, screen, r)
+        {
+            return true;
+        }
+        stack.extend(inst.children().iter().copied());
+    }
+    false
+}
+
+/// Search the ScreenGui/Folder structure used by the GUI renderer. Both
+/// PlayerGui and CoreGui commonly wrap ScreenGuis in Folders (CoreGui's
+/// RobloxGui folder is a notable example), so only checking direct children
+/// of those containers misses real, visible Modal buttons.
+fn container_has_modal_button(d: &Document, layout: &GuiLayoutMap, container: Ref) -> bool {
+    let Some(root) = d.dom.get_by_ref(container) else { return false };
+    let mut stack: Vec<Ref> = root.children().to_vec();
+    while let Some(r) = stack.pop() {
+        let Some(inst) = d.dom.get_by_ref(r) else { continue };
+        match inst.class.as_str() {
+            "Folder" => stack.extend(inst.children().iter().copied()),
+            "ScreenGui" => {
+                if !flag(d, r, "Enabled", true) {
+                    continue;
+                }
+                if screen_has_modal_button(d, layout, r) {
+                    return true;
+                }
+                // Match gui_input.rs: a ScreenGui owns its direct nested
+                // ScreenGui and Folder roots; disabled roots prune their tree.
+                for &child in inst.children() {
+                    if matches!(d.class_of(child).as_deref(), Some("ScreenGui" | "Folder")) {
+                        stack.push(child);
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    false
+}
+
 /// Whether the LocalPlayer's PlayerGui or CoreGui shows a Modal GuiButton now.
 pub fn modal_shown(d: &Document, layout: &GuiLayoutMap) -> bool {
     let root = d.dom.root_ref();
@@ -81,24 +136,10 @@ pub fn modal_shown(d: &Document, layout: &GuiLayoutMap) -> bool {
         _ => None,
     });
     let cg = d.find_child(root, "CoreGui");
-    for container in [pg, cg].into_iter().flatten() {
-        let Some(ci) = d.dom.get_by_ref(container) else { continue };
-        for &lc in ci.children() {
-            let Some(li) = d.dom.get_by_ref(lc) else { continue };
-            if !doc::is_a(&li.class, "LayerCollector") || !flag(d, lc, "Enabled", true) {
-                continue;
-            }
-            for x in d.dom.descendants_of(lc) {
-                if doc::is_a(&x.class, "GuiButton")
-                    && matches!(x.properties.get(&rbx_dom_weak::ustr("Modal")), Some(Variant::Bool(true)))
-                    && shown(d, layout, lc, x.referent())
-                {
-                    return true;
-                }
-            }
-        }
-    }
-    false
+    [pg, cg]
+        .into_iter()
+        .flatten()
+        .any(|container| container_has_modal_button(d, layout, container))
 }
 
 #[cfg(test)]
@@ -112,6 +153,57 @@ mod tests {
 
     /// Studio's rules: Enabled collector, the Visible chain, an area left
     /// after ClipsDescendants, on the collector's screen, Modal set.
+    #[test]
+    fn modal_buttons_are_found_through_folder_wrapped_screen_guis() {
+        let mut d = Document::new_place();
+        let root = d.dom.root_ref();
+        let players = d.insert(root, InstanceBuilder::new("Players"));
+        let lp = d.insert(players, InstanceBuilder::new("Player").with_name("LocalPlayer"));
+        d.dom.get_by_ref_mut(players).unwrap().properties.insert(
+            rbx_dom_weak::ustr("LocalPlayer"),
+            Variant::Ref(lp),
+        );
+        let pg = d.insert(lp, InstanceBuilder::new("PlayerGui"));
+        let folder = d.insert(pg, InstanceBuilder::new("Folder").with_name("GameUI"));
+        let sg = d.insert(folder, InstanceBuilder::new("ScreenGui").with_name("HUD"));
+        let frame = d.insert(sg, InstanceBuilder::new("Frame").with_name("Dialog"));
+        let button = d.insert(
+            frame,
+            InstanceBuilder::new("TextButton")
+                .with_name("Confirm")
+                .with_property("Modal", true),
+        );
+        let mut layout = GuiLayoutMap::default();
+        layout.insert(sg, gb([0.0, 0.0], [800.0, 600.0]));
+        layout.insert(frame, gb([40.0, 40.0], [300.0, 120.0]));
+        layout.insert(button, gb([60.0, 60.0], [100.0, 30.0]));
+        assert!(modal_shown(&d, &layout), "PlayerGui ScreenGui inside a Folder");
+
+        let set = |d: &mut Document, r: Ref, k: &str, v: Variant| {
+            d.dom.get_by_ref_mut(r).unwrap().properties.insert(rbx_dom_weak::ustr(k), v);
+        };
+        set(&mut d, sg, "Enabled", Variant::Bool(false));
+        assert!(!modal_shown(&d, &layout), "a disabled nested ScreenGui must not unlock the cursor");
+        set(&mut d, sg, "Enabled", Variant::Bool(true));
+        set(&mut d, button, "Visible", Variant::Bool(false));
+        assert!(!modal_shown(&d, &layout), "a hidden button must not unlock the cursor");
+
+        // CoreGui commonly puts its screen roots below RobloxGui/Folder.
+        let core = d.insert(root, InstanceBuilder::new("CoreGui"));
+        let roblox_gui = d.insert(core, InstanceBuilder::new("Folder").with_name("RobloxGui"));
+        let core_sg = d.insert(roblox_gui, InstanceBuilder::new("ScreenGui").with_name("CoreMenu"));
+        let core_button = d.insert(
+            core_sg,
+            InstanceBuilder::new("TextButton")
+                .with_name("SettingsShield")
+                .with_property("Modal", true),
+        );
+        set(&mut d, button, "Visible", Variant::Bool(false));
+        layout.insert(core_sg, gb([0.0, 0.0], [800.0, 600.0]));
+        layout.insert(core_button, gb([0.0, 0.0], [800.0, 600.0]));
+        assert!(modal_shown(&d, &layout), "CoreGui ScreenGui inside RobloxGui folder");
+    }
+
     #[test]
     fn modal_button_shown_as_studio_judges_it() {
         let mut d = Document::new_place();
