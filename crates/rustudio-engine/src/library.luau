@@ -666,21 +666,12 @@ end
 -- it). Play / Stop / AdjustWeight fade over fadeTime (0.1 s default). A
 -- track whose asset is still downloading has Length 0 and starts once it
 -- arrives; one that can't be loaded stays at Length 0 and moves nothing.
-local registered, reg_seq = {}, 0 -- "rbxtemp://kfs/n" → KeyframeSequence
+local registered, reg_seq = {}, 0 -- temporary AnimationId → locally registered clip
 local sequences = {} -- AnimationId → parsed sequence, or false
 
-function M.RegisterKeyframeSequence(self, kfs)
-    if not game:GetService("RunService"):IsStudio() then
-        error("Usage error: RegisterKeyframeSequence can only be called in Studio.", 2)
-    end
-    if typeof(kfs) ~= "Instance" or not kfs:IsA("KeyframeSequence") then
-        error("RegisterKeyframeSequence: KeyframeSequence expected", 2)
-    end
-    reg_seq += 1
-    local id = "rbxtemp://kfs/" .. reg_seq
-    registered[id] = kfs
-    return id
-end
+-- KeyframeSequenceProvider registration is a native provider method
+-- (runtime_ext.rs). The native path calls __rs_anim_register below so the
+-- Animator and GetKeyframeSequenceAsync share one registry.
 function M.RegisterAnimationClip(self, clip)
     if not game:GetService("RunService"):IsStudio() then
         error("Usage error: RegisterAnimationClip can only be called in Studio.", 2)
@@ -692,12 +683,6 @@ function M.RegisterAnimationClip(self, clip)
     local id = "rbxtemp://clip/" .. reg_seq
     registered[id] = clip
     return id
-end
-function M.RegisterActiveKeyframeSequence(self, kfs)
-    if not game:GetService("RunService"):IsStudio() then
-        error("Usage error: RegisterActiveKeyframeSequence can only be used in Solo mode.", 2)
-    end
-    return M.RegisterKeyframeSequence(self, kfs)
 end
 -- The anim domain (src/domains/anim_lib.luau) registers and looks up ids too.
 function __rs_anim_register(id, clip) registered[id] = clip; sequences[id] = nil; __rs_anim_forget(id) end

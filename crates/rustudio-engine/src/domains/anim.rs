@@ -2518,11 +2518,16 @@ for _, time in {0, 1} do
 end
 local provider = game:GetService("KeyframeSequenceProvider")
 local id = provider:RegisterKeyframeSequence(seq)
-assert(string.sub(id, 1, 14) == "rbxtemp://kfs/", id)
+-- This marker proves the call reached the Rust provider implementation.
+-- The former duplicate Lua method was selected first by runtime.rs::disp.
+assert(string.find(id, "rbxtemp://kfs/rustudio-", 1, true) == 1, id)
 assert(provider:GetKeyframeSequenceAsync(id) == seq, "registered sequence did not round-trip")
 local active_id = provider:RegisterActiveKeyframeSequence(seq)
-assert(string.sub(active_id, 1, 14) == "rbxtemp://kfs/", active_id)
+assert(string.find(active_id, "rbxtemp://kfs/rustudio-", 1, true) == 1, active_id)
 assert(provider:GetKeyframeSequenceAsync(active_id) == seq, "active sequence did not round-trip")
+assert(not pcall(function()
+    provider:RegisterKeyframeSequence(Instance.new("Part"))
+end), "non-KeyframeSequence input must be rejected")
 local animation = Instance.new("Animation"); animation.AnimationId = id
 local track = animator:LoadAnimation(animation)
 track:Play(0)
