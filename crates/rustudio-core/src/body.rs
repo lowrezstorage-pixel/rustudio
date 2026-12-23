@@ -145,10 +145,9 @@ pub fn joint_parts(doc: &Document, j: Ref) -> Option<(Ref, Ref)> {
     Some((pr(crate::ukey!("Part0"))?, pr(crate::ukey!("Part1"))?))
 }
 
-/// A joint's two parts and frames, for every class that holds parts by a
-/// C0 / C1 pair: JointInstances by Part0 / Part1 / C0 / C1, an
-/// AnimationConstraint by its attachments (Studio derives its Part0 /
-/// Part1 / C0 / C1 from them).
+/// A joint's two parts and frames: JointInstances by Part0 / Part1 / C0 / C1,
+/// WeldConstraint by its latched CFrame0, and AnimationConstraint/RigidConstraint
+/// by their attachments (Studio derives their Part0 / Part1 / C0 / C1).
 pub fn joint_frames(doc: &Document, r: Ref) -> Option<(Ref, Ref, Xform, Xform)> {
     joint_frames_for(doc, doc.dom.get_by_ref(r)?)
 }
