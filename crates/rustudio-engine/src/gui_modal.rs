@@ -157,13 +157,13 @@ mod tests {
     fn modal_buttons_are_found_through_folder_wrapped_screen_guis() {
         let mut d = Document::new_place();
         let root = d.dom.root_ref();
-        let players = d.insert(root, InstanceBuilder::new("Players"));
+        let players = d.find_child(root, "Players").unwrap_or_else(|| d.insert(root, InstanceBuilder::new("Players")));
         let lp = d.insert(players, InstanceBuilder::new("Player").with_name("LocalPlayer"));
         d.dom.get_by_ref_mut(players).unwrap().properties.insert(
             rbx_dom_weak::ustr("LocalPlayer"),
             Variant::Ref(lp),
         );
-        let pg = d.insert(lp, InstanceBuilder::new("PlayerGui"));
+        let pg = d.find_child(lp, "PlayerGui").unwrap_or_else(|| d.insert(lp, InstanceBuilder::new("PlayerGui")));
         let folder = d.insert(pg, InstanceBuilder::new("Folder").with_name("GameUI"));
         let sg = d.insert(folder, InstanceBuilder::new("ScreenGui").with_name("HUD"));
         let frame = d.insert(sg, InstanceBuilder::new("Frame").with_name("Dialog"));
@@ -189,7 +189,7 @@ mod tests {
         assert!(!modal_shown(&d, &layout), "a hidden button must not unlock the cursor");
 
         // CoreGui commonly puts its screen roots below RobloxGui/Folder.
-        let core = d.insert(root, InstanceBuilder::new("CoreGui"));
+        let core = d.find_child(root, "CoreGui").unwrap_or_else(|| d.insert(root, InstanceBuilder::new("CoreGui")));
         let roblox_gui = d.insert(core, InstanceBuilder::new("Folder").with_name("RobloxGui"));
         let core_sg = d.insert(roblox_gui, InstanceBuilder::new("ScreenGui").with_name("CoreMenu"));
         let core_button = d.insert(
