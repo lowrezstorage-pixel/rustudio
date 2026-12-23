@@ -2501,6 +2501,36 @@ print("anim-pass")
     }
 
     #[test]
+    fn keyframe_sequence_provider_registers_local_clips_for_playback() {
+        run(r#"
+local rig = Instance.new("Model", workspace)
+local animator = Instance.new("Animator", Instance.new("AnimationController", rig))
+local root = Instance.new("Part", rig); root.Name = "Root"
+local limb = Instance.new("Part", rig); limb.Name = "Limb"
+local motor = Instance.new("Motor6D", root); motor.Part0 = root; motor.Part1 = limb
+local seq = Instance.new("KeyframeSequence")
+seq.Loop = false
+for _, time in {0, 1} do
+    local key = Instance.new("Keyframe", seq); key.Time = time
+    local pose = Instance.new("Pose", key); pose.Name = "Root"
+    local joint = Instance.new("Pose", pose); joint.Name = "Limb"
+    joint.CFrame = CFrame.new(time, 0, 0)
+end
+local provider = game:GetService("KeyframeSequenceProvider")
+local id = provider:RegisterKeyframeSequence(seq)
+assert(string.sub(id, 1, 14) == "rbxtemp://kfs/", id)
+assert(provider:GetKeyframeSequenceAsync(id) == seq, "registered sequence did not round-trip")
+local animation = Instance.new("Animation"); animation.AnimationId = id
+local track = animator:LoadAnimation(animation)
+track:Play(0)
+task.wait(0.35)
+assert(math.abs(track.Length - 1) < 1e-4, "track length=" .. track.Length)
+assert(motor.Transform.Position.X > 0.2, "local keyframes were not applied: " .. tostring(motor.Transform))
+print("anim-pass")
+"#, 60);
+    }
+
+    #[test]
     fn disabled_duplicate_motor_never_steals_walk_channel() {
         run(r#"
 local model = Instance.new("Model", workspace)
