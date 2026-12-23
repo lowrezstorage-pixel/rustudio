@@ -154,6 +154,7 @@ impl ExportJobs {
         ctx: egui::Context,
         account: Option<rustudio_core::assets::SharedClient>,
         cached_assets: HashMap<rustudio_core::assets::AssetRef, Arc<Vec<u8>>>,
+        standalone_options: Option<crate::standalone_export::Options>,
     ) -> Result<(), String> {
         if self.busy() { return Err("An export is already running".into()); }
         // WeakDom::clone keeps IDs and the shared property maps. Taking the
@@ -162,6 +163,7 @@ impl ExportJobs {
         let doc_path = doc.path.clone();
         let kind = doc.kind;
         let cloud = doc.cloud.clone();
+        let standalone_options = standalone_options.unwrap_or_default();
         let (tx, rx) = mpsc::channel();
         let cancel = Arc::new(AtomicBool::new(false));
         let worker_cancel = cancel.clone();
@@ -185,7 +187,9 @@ impl ExportJobs {
                     Format::Roblox => return roblox(&snapshot, &roots, &path),
                     #[cfg(not(any(target_os = "ios", target_os = "android")))]
                     Format::Standalone => {
-                        let message = crate::standalone_export::build(&snapshot, &path, account, cached_assets)?;
+                        let message = crate::standalone_export::build(
+                            &snapshot, &path, account, cached_assets, standalone_options,
+                        )?;
                         return Ok(Report { message, skipped: 0 });
                     }
                 }?;
