@@ -13348,8 +13348,22 @@ fn call_inner(lua: &Lua, name: &str, this: Ref, args: &MultiValue, domains: u16)
                 "rbxtemp://kfs/rustudio-{}",
                 NEXT_LOCAL_KEYFRAME_ID.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
             );
+            // Prepare the registering VM's direct Instance reference first.
             let register: Function = lua.globals().get("__rs_anim_register")?;
-            register.call::<()>((id.clone(), inst_value(lua, seq)?))?;
+            let clip = inst_value(lua, seq)?;
+            // Also keep a process-wide serialized copy. The returned id can cross
+            // from the server VM to a client VM, where the Lua registry is absent.
+            let bytes = {
+                let w = world(lua)?;
+                w.d().encode(&[seq], false).map_err(|e| {
+                    rt_err(format!("RegisterKeyframeSequence: could not serialize clip: {e:?}"))
+                })?
+            };
+            rustudio_core::assets::register_generated(&id, bytes);
+            if let Err(err) = register.call::<()>((id.clone(), clip)) {
+                rustudio_core::assets::unregister_generated(&id);
+                return Err(err);
+            }
             one(Value::String(lua.create_string(id)?))
         }
         "CreateMeshPartAsync" => {

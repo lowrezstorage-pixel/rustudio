@@ -1165,6 +1165,18 @@ local function load_sequence(id)
     local owned_model = nil
     local temporary = string.find(id, "rbxtemp", 1, true)
     local n = tonumber(string.match(id, "(%d+)%s*$"))
+    if not kfs and temporary then
+        -- Registered ids can be sent to another Runtime VM. Its local Lua
+        -- registry is empty, so recover the serialized clip snapshot by id.
+        local model = __rs_anim_generated_asset(id)
+        if model then
+            owned_model = model
+            kfs = model:FindFirstChildWhichIsA("KeyframeSequence", true)
+                or model:FindFirstChildWhichIsA("CurveAnimation", true)
+                or model:FindFirstChildWhichIsA("AnimationGraphDefinition", true)
+            if model:IsA("AnimationClip") then kfs = model end
+        end
+    end
     if not kfs and not temporary then
         if n then
             local state = __rs_asset_ready(n)
@@ -1199,7 +1211,7 @@ local function load_sequence(id)
     -- and never read back from Lua; only keep curves or registered entries.
     -- Never permanently poison `sequences[id] = false` on network/download failure
     -- so subsequent LoadAnimation calls can retry after transient errors.
-    if seq and not seq.curve and not registered[id] then
+    if seq and not seq.curve and not registered[id] and not temporary then
         return seq
     end
     if seq then

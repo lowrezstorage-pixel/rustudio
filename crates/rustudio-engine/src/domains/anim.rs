@@ -1791,6 +1791,28 @@ pub fn install(lua: &Lua) -> mlua::Result<()> {
             Ok((inst_value(lua, r)?, false))
         })?,
     )?;
+    // A KeyframeSequence registered in another Runtime/Actor VM is carried
+    // by its temporary id. Materialize its process-wide serialized snapshot
+    // in this DataModel so both the provider API and Animator can resolve it.
+    lua.globals().set(
+        "__rs_anim_generated_asset",
+        lua.create_function(|lua, id: String| {
+            let Some(bytes) = rustudio_core::assets::generated(&id) else {
+                return Ok(Value::Nil);
+            };
+            let Ok(mut tmp) = rustudio_core::doc::Document::decode(&bytes) else {
+                return Ok(Value::Nil);
+            };
+            let r = super::super::ext::create_any(lua, "Model")?;
+            {
+                let mut w = world(lua)?;
+                for child in tmp.root().children().to_vec() {
+                    tmp.transfer(child, &mut w.dm().dom, r);
+                }
+            }
+            Ok(inst_value(lua, r)?)
+        })?,
+    )?;
     // StarterPlayer.AvatarJointUpgrade (rig.rs) and the upgraded joint
     // builder, for BuildRigFromAttachments / ReplaceBodyPartR15.
     lua.globals().set(
@@ -2498,6 +2520,115 @@ print("anim-pass")
     fn animator_rebinds_while_a_track_keeps_playing() {
         let probe = include_str!("../../../../tools/parity_probe/joint_offsets/rebind_motor.luau");
         run(&format!("{probe}\nprint(\"anim-pass\")"), 80);
+    }
+
+    #[test]
+    fn keyframe_sequence_provider_registration_crosses_runtime_vms() {
+        use rustudio_core::log::Level;
+
+        let mut d = Document::new_place();
+        let parent = d.find_child(d.dom.root_ref(), "ServerScriptService").unwrap();
+        let source = r#"
+local seq = Instance.new("KeyframeSequence")
+seq.Loop = false
+for _, time in {0, 1} do
+    local key = Instance.new("Keyframe", seq); key.Time = time
+    local pose = Instance.new("Pose", key); pose.Name = "Root"
+    local joint = Instance.new("Pose", pose); joint.Name = "Limb"
+    joint.CFrame = CFrame.new(time, 0, 0)
+end
+local id = game:GetService("KeyframeSequenceProvider"):RegisterKeyframeSequence(seq)
+_G.__cross_runtime_kfs_id = id
+print("cross-runtime-kfs-registered")
+"#;
+        let first_script = d.dom.insert(
+            parent,
+            InstanceBuilder::new("Script")
+                .with_name("RegisterKfs")
+                .with_property("Source", source.to_string()),
+        );
+
+        let first = Runtime::new().unwrap();
+        first.enter(World::new(d, RunMode::Run));
+        first.bind_globals().unwrap();
+        first.run_script(first_script);
+        let first_rs = {
+            let w = first.world_mut().unwrap();
+            w.d().find_child(w.d().dom.root_ref(), "RunService").unwrap()
+        };
+        for _ in 0..2 {
+            first.fire(first_rs, "PreAnimation", vec![mlua::Value::Number(1.0 / 60.0)]);
+            first.step(1.0 / 60.0);
+        }
+        let id: String = first.lua.load("return __cross_runtime_kfs_id").eval().unwrap();
+        assert!(id.starts_with("rbxtemp://kfs/rustudio-"), "{id}");
+        let world = first.leave();
+
+        struct Cleanup(String);
+        impl Drop for Cleanup {
+            fn drop(&mut self) {
+                rustudio_core::assets::unregister_generated(&self.0);
+            }
+        }
+        let _cleanup = Cleanup(id.clone());
+
+        // Enter the same DataModel using a fresh Lua VM. This is the boundary
+        // the same-VM registration test did not exercise.
+        let second = Runtime::new().unwrap();
+        second.enter(world);
+        second.bind_globals().unwrap();
+        let second_script = {
+            let w = second.world_mut().unwrap();
+            let parent = w.d().find_child(w.d().dom.root_ref(), "ServerScriptService").unwrap();
+            w.dm().dom.insert(
+                parent,
+                InstanceBuilder::new("Script")
+                    .with_name("PlayRegisteredKfs")
+                    .with_property(
+                        "Source",
+                        format!(
+                            r#"
+local id = {id:?}
+local provider = game:GetService("KeyframeSequenceProvider")
+local clip = provider:GetKeyframeSequenceAsync(id)
+assert(clip:IsA("KeyframeSequence"), "provider did not recover KFS: " .. clip.ClassName)
+assert(#clip:GetKeyframes() == 2, "provider recovered an empty KFS")
+local rig = Instance.new("Model", workspace)
+local animator = Instance.new("Animator", Instance.new("AnimationController", rig))
+local root = Instance.new("Part", rig); root.Name = "Root"
+local limb = Instance.new("Part", rig); limb.Name = "Limb"
+local motor = Instance.new("Motor6D", root); motor.Part0 = root; motor.Part1 = limb
+local animation = Instance.new("Animation"); animation.AnimationId = id
+local track = animator:LoadAnimation(animation)
+track:Play(0)
+task.wait(0.35)
+assert(math.abs(track.Length - 1) < 1e-4, "cross-VM track length=" .. track.Length)
+assert(motor.Transform.Position.X > 0.2, "cross-VM animation did not pose the rig: " .. tostring(motor.Transform))
+print("cross-runtime-kfs-pass")
+"#,
+                            id = id
+                        ),
+                    ),
+            )
+        };
+        second.run_script(second_script);
+        let second_rs = {
+            let w = second.world_mut().unwrap();
+            w.d().find_child(w.d().dom.root_ref(), "RunService").unwrap()
+        };
+        for _ in 0..60 {
+            second.fire(second_rs, "PreAnimation", vec![mlua::Value::Number(1.0 / 60.0)]);
+            second.step(1.0 / 60.0);
+        }
+        let output = second.leave().output;
+        assert!(
+            !output.iter().any(|(level, _)| *level == Level::Error),
+            "cross-runtime playback errored: {output:?}"
+        );
+        assert!(
+            output.iter().any(|(_, msg)| msg.starts_with("cross-runtime-kfs-pass")),
+            "cross-runtime playback did not finish: {output:?}"
+        );
     }
 
     #[test]
