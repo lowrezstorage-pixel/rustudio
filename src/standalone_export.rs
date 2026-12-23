@@ -48,6 +48,49 @@ const STUDIO_CONTENT_DIRS: &[&str] = &[
 
 const THUMBNAILS_BATCH_URL: &str = "https://thumbnails.roblox.com/v1/batch";
 
+/// Options selected in Studio's standalone-game builder.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Options {
+    /// Contents of this folder are overlaid onto the bundled content root,
+    /// which is what rbxasset:// URIs resolve against.
+    pub local_assets_folder: Option<PathBuf>,
+    /// Let the player load the signed-in local user's Roblox avatar.
+    pub use_current_avatar: bool,
+}
+
+impl Default for Options {
+    fn default() -> Self {
+        Self { local_assets_folder: None, use_current_avatar: true }
+    }
+}
+
+/// UI state for the Studio standalone-game builder.
+#[derive(Clone, Debug)]
+pub(crate) struct DialogState {
+    pub document: u64,
+    pub executable_name: String,
+    pub local_assets_folder: Option<PathBuf>,
+    pub use_current_avatar: bool,
+}
+
+impl DialogState {
+    pub(crate) fn new(document: u64, title: &str) -> Self {
+        Self {
+            document,
+            executable_name: crate::mesh_export::sanitized_base_name(title),
+            local_assets_folder: None,
+            use_current_avatar: true,
+        }
+    }
+
+    fn options(&self) -> Options {
+        Options {
+            local_assets_folder: self.local_assets_folder.clone(),
+            use_current_avatar: self.use_current_avatar,
+        }
+    }
+}
+
 struct PlaceContextGuard(u64);
 
 impl PlaceContextGuard {
@@ -88,6 +131,7 @@ pub(crate) fn build(
     destination: &Path,
     account: Option<SharedClient>,
     cached_assets: HashMap<AssetRef, Arc<Vec<u8>>>,
+    options: Options,
 ) -> Result<String, String> {
     if doc.kind != DocKind::Place {
         return Err("Standalone game export requires a place, not a model.".into());
@@ -129,6 +173,20 @@ pub(crate) fn build(
     let player = player_binary()?;
 
     let source_studio = prepare_studio_content(&stage.join("studio"))?;
+    if let Some(local_assets) = options.local_assets_folder.as_deref() {
+        if !local_assets.is_dir() {
+            return Err(format!("Local rbxasset:// assets folder does not exist: {}", local_assets.display()));
+        }
+        phase("Bundling local rbxasset:// assets", &local_assets.display().to_string());
+        // Copy the chosen folder's contents into content/, preserving paths
+        // such as textures/, sounds/, and meshes/. Local files intentionally
+        // override same-named built-in Studio content.
+        copy_directory(local_assets, &source_studio.join("content"))?;
+    }
+    if !options.use_current_avatar {
+        fs::write(stage.join("NO_CURRENT_AVATAR"), b"disable automatic local-player avatar loading")
+            .map_err(|e| format!("Writing standalone avatar setting: {e}"))?;
+    }
     let authenticated = account.is_some();
     if authenticated {
         phase("Using signed-in Roblox account", "Referenced assets will use the active account's permissions");
@@ -178,7 +236,7 @@ pub(crate) fn build(
             .map_err(|e| format!("Copying {}: {e}", api_dump.display()))?;
     }
 
-    write_readme(&stage, authenticated, missing.len())?;
+    write_readme(&stage, authenticated, missing.len(), &options)?;
     check()?;
     drop(context);
 
@@ -742,7 +800,12 @@ fn download_rbxthumb(kind: &str, id: u64, width: u32, height: u32) -> Result<Vec
     Err("thumbnail did not become ready".into())
 }
 
-fn write_readme(root: &Path, authenticated: bool, missing_count: usize) -> Result<(), String> {
+fn write_readme(
+    root: &Path,
+    authenticated: bool,
+    missing_count: usize,
+    options: &Options,
+) -> Result<(), String> {
     let account_note = if authenticated {
         "Build-time dependency collection used the Roblox account signed in to Studio."
     } else {
@@ -752,6 +815,16 @@ fn write_readme(root: &Path, authenticated: bool, missing_count: usize) -> Resul
         "All statically discovered asset and thumbnail references were bundled."
     } else {
         "Some assets or thumbnails could not be retrieved. The missing references are listed in MISSING_ASSETS.txt."
+    };
+    let local_assets_note = if options.local_assets_folder.is_some() {
+        "A selected local rbxasset:// folder was merged into the bundled content directory; those files take precedence over same-named built-in files."
+    } else {
+        "No extra local rbxasset:// assets folder was selected."
+    };
+    let avatar_note = if options.use_current_avatar {
+        "The player may load the current signed-in Roblox user's avatar on the computer running this executable."
+    } else {
+        "Automatic current-player avatar loading is disabled; the game uses its default/local character appearance."
     };
     let text = format!(
         r#"Contained rustudio standalone game
@@ -768,6 +841,8 @@ credentials from the Studio build machine are never copied into this file.
 
 {account_note}
 {missing_note}
+{local_assets_note}
+{avatar_note}
 
 Dynamically constructed asset IDs, runtime-generated references and arbitrary
 external web API dependencies cannot be guaranteed to work without a network.
