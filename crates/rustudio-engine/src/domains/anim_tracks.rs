@@ -795,18 +795,24 @@ fn trailing_asset_id(id: &str) -> Option<u64> {
 /// while still downloading, or `Ok(None)` to fall back to Lua `__rs_anim_load`
 /// (e.g. for CurveAnimations, registered clips, or unavailable-asset warnings).
 fn try_load_kfs_native(lua: &Lua, id: &str) -> mlua::Result<Option<(Option<Rc<Seq>>, bool)>> {
-    let Some(n) = trailing_asset_id(id) else {
-        return Ok(None);
-    };
     if let Ok(is_reg) = lua.globals().get::<Function>("__rs_anim_is_registered") {
         if is_reg.call::<bool>(id).unwrap_or(false) {
             return Ok(None);
         }
     }
-    let bytes = match rustudio_core::assets::public_prefetch(n) {
-        rustudio_core::assets::Fetch::Ready(b) => b,
-        rustudio_core::assets::Fetch::Pending => return Ok(Some((None, true))),
-        rustudio_core::assets::Fetch::Unavailable(_) => return Ok(None),
+    // Local KFS registrations are backed by a process-wide serialized
+    // snapshot, so an Animator in another Runtime VM can decode the same id.
+    let bytes = if let Some(bytes) = rustudio_core::assets::generated(id) {
+        bytes
+    } else {
+        let Some(n) = trailing_asset_id(id) else {
+            return Ok(None);
+        };
+        match rustudio_core::assets::public_prefetch(n) {
+            rustudio_core::assets::Fetch::Ready(b) => b,
+            rustudio_core::assets::Fetch::Pending => return Ok(Some((None, true))),
+            rustudio_core::assets::Fetch::Unavailable(_) => return Ok(None),
+        }
     };
     let Ok(dom) = rustudio_core::doc::Document::decode(&bytes) else {
         return Ok(None);
