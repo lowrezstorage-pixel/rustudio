@@ -599,6 +599,18 @@ function ACP.GetAnimationClipAsync(self, id)
     end
     local clip = __rs_anim_registered(id)
     if clip then return clip end
+    -- A registered temporary id may have arrived from another Runtime VM,
+    -- whose local __rs_anim_registered table does not contain the Instance.
+    local model = __rs_anim_generated_asset(id)
+    if model then
+        local c = if model:IsA("AnimationClip") then model else model:FindFirstChildWhichIsA("AnimationClip", true)
+        if c then
+            c.Parent = nil
+            if c ~= model then model:Destroy() end
+            return c
+        end
+        model:Destroy()
+    end
     local n = __rs_validate_anim_id(id, false)
     local fail = "Animation failed to load, assetId: https://assetdelivery.roblox.com/v1/asset?id=" .. tostring(n or id) .. "&serverplaceid=0"
     if not n then error(fail, 0) end
