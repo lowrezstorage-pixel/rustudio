@@ -793,7 +793,7 @@ fn trailing_asset_id(id: &str) -> Option<u64> {
 /// `Pose` instances into the DataModel or allocating thousands of Lua tables.
 /// Returns `Ok(Some((Some(seq), false)))` when loaded, `Ok(Some((None, true)))`
 /// while still downloading, or `Ok(None)` to fall back to Lua `__rs_anim_load`
-/// (e.g. for CurveAnimations, registered clips, or unavailable-asset warnings).
+/// (e.g. for CurveAnimations or unavailable-asset warnings).
 fn try_load_kfs_native(lua: &Lua, id: &str) -> mlua::Result<Option<(Option<Rc<Seq>>, bool)>> {
     if let Ok(is_reg) = lua.globals().get::<Function>("__rs_anim_is_registered") {
         if is_reg.call::<bool>(id).unwrap_or(false) {
