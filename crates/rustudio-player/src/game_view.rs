@@ -4688,7 +4688,7 @@ impl Game {
                 self.hotbar_mouse_drag = None;
             }
             false
-        }
+        };
 
         // update_game_mouse runs before this GUI pass, so its layout check can
         // be one frame behind. Re-check after layout/input has run and release
