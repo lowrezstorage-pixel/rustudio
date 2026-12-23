@@ -651,6 +651,13 @@ fn main_client_mouse_owner_clears_a_post_layout_modal_release() {
 
     assert!(game.client_main_grab.is_none(), "released client grab is cleared");
     assert!(game.client_main_cursor_hidden.is_none(), "released client cursor state is cleared");
+
+    // A background client must not clear another client's active OS-window grab.
+    game.client_main_grab = Some((8, grab.clone()));
+    game.client_main_cursor_hidden = Some(8);
+    game.sync_main_client_mouse_owner(7, None, false);
+    assert_eq!(game.client_main_grab.as_ref().map(|(id, _)| *id), Some(8));
+    assert_eq!(game.client_main_cursor_hidden, Some(8));
 }
 
 #[test]
@@ -7694,6 +7701,12 @@ impl Game {
                 }
             }
         }
+        // A docked client shares the root OS viewport with other in-app client
+        // windows. Only force a backend release when this client actually owns
+        // that viewport's grab; a background client's Modal GUI must not unlock
+        // the cursor currently held by a different focused client.
+        let main_client_grab_owner = on_main_window
+            && self.client_main_grab.as_ref().is_some_and(|(id, _)| *id == slot);
         let gui_took = {
             let _sgui = rustudio_core::bench::scope("client_win_gui");
             let Game {
@@ -7735,16 +7748,18 @@ impl Game {
                             let _ = g;
                             web_set_pointer_lock(win.client_id, false);
                         }
-                    } else {
+                    } else if focused || main_client_grab_owner {
                         // The local grab record can be cleared by focus changes
-                        // while the OS still owns a grab; force the backend to
-                        // release even when there is no record left to consume.
+                        // while the OS still owns this viewport's grab; force
+                        // release only when this client owns the viewport.
                         #[cfg(not(target_arch = "wasm32"))]
                         ctx.send_viewport_cmd(V::CursorGrab(CursorGrab::None));
                         #[cfg(target_arch = "wasm32")]
                         web_set_pointer_lock(win.client_id, false);
                     }
-                    rustudio_engine::mouse_lock::set_captured(false);
+                    if focused || main_client_grab_owner {
+                        rustudio_engine::mouse_lock::set_captured(false);
+                    }
                     let hidden = !win.mouse_icon;
                     if hidden != win.cursor_hidden {
                         win.cursor_hidden = hidden;
