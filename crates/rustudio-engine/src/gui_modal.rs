@@ -73,9 +73,9 @@ fn shown(d: &Document, layout: &GuiLayoutMap, lc: Ref, button: Ref) -> bool {
     rect(layout, lc).and_then(|r| clip(area, r)).is_some()
 }
 
-/// Whether this ScreenGui contains a visible Modal button. Nested ScreenGuis
+/// Whether this layered GUI root contains a visible Modal button. Nested ScreenGuis
 /// are separate roots and are checked separately by `modal_shown`.
-fn screen_has_modal_button(d: &Document, layout: &GuiLayoutMap, screen: Ref) -> bool {
+fn layer_has_modal_button(d: &Document, layout: &GuiLayoutMap, screen: Ref) -> bool {
     let Some(root) = d.dom.get_by_ref(screen) else { return false };
     let mut stack: Vec<Ref> = root.children().to_vec();
     while let Some(r) = stack.pop() {
@@ -111,15 +111,24 @@ fn container_has_modal_button(d: &Document, layout: &GuiLayoutMap, container: Re
                 if !flag(d, r, "Enabled", true) {
                     continue;
                 }
-                if screen_has_modal_button(d, layout, r) {
+                if layer_has_modal_button(d, layout, r) {
                     return true;
                 }
                 // Match gui_input.rs: a ScreenGui owns its direct nested
-                // ScreenGui and Folder roots; disabled roots prune their tree.
+                // ScreenGui, Folder, and world-GUI roots; disabled roots prune
+                // their own contents.
                 for &child in inst.children() {
-                    if matches!(d.class_of(child).as_deref(), Some("ScreenGui" | "Folder")) {
+                    if matches!(
+                        d.class_of(child).as_deref(),
+                        Some("ScreenGui" | "Folder" | "BillboardGui" | "SurfaceGui")
+                    ) {
                         stack.push(child);
                     }
+                }
+            }
+            "BillboardGui" | "SurfaceGui" => {
+                if flag(d, r, "Enabled", true) && layer_has_modal_button(d, layout, r) {
+                    return true;
                 }
             }
             _ => {}
