@@ -576,8 +576,10 @@ pub const LUA_METHODS: &[(&str, &str)] = &[
     ("BindToMessageParallel", "Actor"),
     ("SendMessage", "Actor"),
     ("GetLastInputType", "UserInputService"),
-    ("RegisterKeyframeSequence", "KeyframeSequenceProvider"),
-    ("RegisterActiveKeyframeSequence", "KeyframeSequenceProvider"),
+    // KeyframeSequenceProvider registration is implemented by METHODS below.
+    // Do not also route it through __rs_lua_methods: runtime.rs resolves Lua
+    // methods before native methods, which silently bypasses the shared clip
+    // registry that the Animator reads.
     ("Move", "Humanoid"),
     ("Move", "Player"),
     ("UnbindAllActions", "ContextActionService"),
