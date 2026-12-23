@@ -171,6 +171,12 @@ pub fn joint_frames_for(doc: &Document, i: &rbx_dom_weak::Instance) -> Option<(R
         }
         return None;
     }
+    if i.class == "WeldConstraint" {
+        let (p0, p1) = joint_parts(doc, i.referent())?;
+        let c0 = weld_offset(doc, i.referent())?;
+        let identity = Xform { pos: Vec3::ZERO, rot: Mat3::IDENTITY };
+        return Some((p0, p1, c0, identity));
+    }
     Some((refp(crate::ukey!("Part0"))?, refp(crate::ukey!("Part1"))?, cf_of(i, crate::ukey!("C0")), cf_of(i, crate::ukey!("C1"))))
 }
 
