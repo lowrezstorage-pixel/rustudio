@@ -636,6 +636,31 @@ fn first_person_tap_cannot_rotate_the_mouse_camera() {
 }
 
 #[test]
+fn main_client_mouse_owner_clears_a_post_layout_modal_release() {
+    let mut game = Game::new(None);
+    let grab = LookGrab {
+        start: Pos2::new(100.0, 100.0),
+        confined: false,
+        frames: 5,
+        moving: 0,
+    };
+    game.client_main_grab = Some((7, grab));
+    game.client_main_cursor_hidden = Some(7);
+
+    game.sync_main_client_mouse_owner(7, None, false);
+
+    assert!(game.client_main_grab.is_none(), "released client grab is cleared");
+    assert!(game.client_main_cursor_hidden.is_none(), "released client cursor state is cleared");
+
+    // A background client must not clear another client's active OS-window grab.
+    game.client_main_grab = Some((8, grab.clone()));
+    game.client_main_cursor_hidden = Some(8);
+    game.sync_main_client_mouse_owner(7, None, false);
+    assert_eq!(game.client_main_grab.as_ref().map(|(id, _)| *id), Some(8));
+    assert_eq!(game.client_main_cursor_hidden, Some(8));
+}
+
+#[test]
 fn release_game_mouse_releases_main_window_play_client_grab_and_cursor() {
     let mut game = Game::new(None);
     assert!(
@@ -1470,6 +1495,30 @@ impl Game {
         if !self.is_multi_window() {
             self.release_main_client_mouse(ctx);
         }
+    }
+
+    /// Synchronizes the app-level owner for an in-app Client viewport after its
+    /// GUI has laid out. A Modal button can appear during that GUI pass, after
+    /// the pre-layout capture snapshot was taken.
+    fn sync_main_client_mouse_owner(
+        &mut self,
+        client_id: u64,
+        grab: Option<LookGrab>,
+        cursor_hidden: bool,
+    ) {
+        if let Some(g) = grab {
+            self.client_main_grab = Some((client_id, g));
+        } else if self.client_main_grab.as_ref().is_some_and(|(id, _)| *id == client_id) {
+            self.client_main_grab = None;
+        }
+        if cursor_hidden {
+            self.client_main_cursor_hidden = Some(client_id);
+        } else if self.client_main_cursor_hidden == Some(client_id) {
+            self.client_main_cursor_hidden = None;
+        }
+        rustudio_engine::mouse_lock::set_captured(
+            self.client_main_grab.is_some() || self.game_grab.is_some() || self.look_grab.is_some(),
+        );
     }
 
     /// Lets go of a main-window cursor grab / hidden cursor held by an in-app
@@ -4707,6 +4756,12 @@ impl Game {
         {
             if let Some(g) = self.game_grab.take() {
                 self.release_game_grab(ctx, &g, "game-grab:modal-button");
+            } else {
+                self.cursor_cmd(
+                    ctx,
+                    egui::ViewportCommand::CursorGrab(egui::viewport::CursorGrab::None),
+                    "game-grab:modal-button",
+                );
             }
             let hidden = self.play.as_ref().is_some_and(|s| !s.mouse_icon);
             if hidden != self.game_cursor_hidden {
@@ -7015,6 +7070,7 @@ impl Game {
             if !focused {
                 win.grab_use_confined = !rustudio_engine::mouse_lock::platform_locks();
                 if let Some(g) = win.game_grab.take() {
+                    rustudio_engine::mouse_lock::set_captured(false);
                     #[cfg(not(target_arch = "wasm32"))]
                     for c in rustudio_engine::mouse_lock::release(g.start, g.confined) {
                         match c {
@@ -7054,6 +7110,7 @@ impl Game {
                         .unwrap_or(rect.center());
                     let confined = win.grab_use_confined;
                     win.game_grab = Some(LookGrab { start, confined, frames: 0, moving: 0 });
+                    rustudio_engine::mouse_lock::set_captured(true);
                     #[cfg(not(target_arch = "wasm32"))]
                     ctx.send_viewport_cmd(V::CursorGrab(if confined {
                         CursorGrab::Confined
@@ -7062,6 +7119,7 @@ impl Game {
                     }));
                 } else if !want {
                     if let Some(g) = win.game_grab.take() {
+                        rustudio_engine::mouse_lock::set_captured(false);
                         #[cfg(not(target_arch = "wasm32"))]
                         for c in rustudio_engine::mouse_lock::release(g.start, g.confined) {
                             match c {
@@ -7158,19 +7216,7 @@ impl Game {
             )
         };
         if on_main_window {
-            if let Some(g) = main_grab_snap {
-                self.client_main_grab = Some((slot, g));
-            } else if self.client_main_grab.as_ref().is_some_and(|(id, _)| *id == slot) {
-                self.client_main_grab = None;
-            }
-            if main_hidden_snap {
-                self.client_main_cursor_hidden = Some(slot);
-            } else if self.client_main_cursor_hidden == Some(slot) {
-                self.client_main_cursor_hidden = None;
-            }
-            rustudio_engine::mouse_lock::set_captured(
-                self.client_main_grab.is_some() || self.game_grab.is_some() || self.look_grab.is_some(),
-            );
+            self.sync_main_client_mouse_owner(slot, main_grab_snap, main_hidden_snap);
         }
 
         // 2. Render 3D scene from this Client's camera into its own display slot.
@@ -7655,6 +7701,12 @@ impl Game {
                 }
             }
         }
+        // A docked client shares the root OS viewport with other in-app client
+        // windows. Only force a backend release when this client actually owns
+        // that viewport's grab; a background client's Modal GUI must not unlock
+        // the cursor currently held by a different focused client.
+        let main_client_grab_owner = on_main_window
+            && self.client_main_grab.as_ref().is_some_and(|(id, _)| *id == slot);
         let gui_took = {
             let _sgui = rustudio_core::bench::scope("client_win_gui");
             let Game {
@@ -7696,6 +7748,17 @@ impl Game {
                             let _ = g;
                             web_set_pointer_lock(win.client_id, false);
                         }
+                    } else if focused || main_client_grab_owner {
+                        // The local grab record can be cleared by focus changes
+                        // while the OS still owns this viewport's grab; force
+                        // release only when this client owns the viewport.
+                        #[cfg(not(target_arch = "wasm32"))]
+                        ctx.send_viewport_cmd(V::CursorGrab(CursorGrab::None));
+                        #[cfg(target_arch = "wasm32")]
+                        web_set_pointer_lock(win.client_id, false);
+                    }
+                    if focused || main_client_grab_owner {
+                        rustudio_engine::mouse_lock::set_captured(false);
                     }
                     let hidden = !win.mouse_icon;
                     if hidden != win.cursor_hidden {
@@ -7708,6 +7771,9 @@ impl Game {
                     }
                 }
                 if std::env::var_os("RUSTUDIO_NO_GUI").is_none() {
+                    // The post-layout Modal check above may have released the
+                    // grab; derive the cursor treatment from the current owner.
+                    let lock_center_held = win.game_grab.is_some() && win.mouse_behavior == 1;
                     let (image, at) = if lock_center_held {
                         (
                             rustudio_engine::mouse_lock::locked_icon(win.mouse_icon, win.cursor_image.as_deref()),
@@ -7883,6 +7949,19 @@ impl Game {
             took
         };
         rustudio_engine::gui::share().blur_detail = prev_detail;
+
+        // Refresh the root-window capture owner after this Client's GUI pass:
+        // its layout can introduce a Modal button that was absent from the
+        // pre-layout snapshot above.
+        if on_main_window {
+            let (grab, hidden) = self
+                .play
+                .as_ref()
+                .and_then(|s| s.client_windows.get(idx))
+                .map(|win| (win.game_grab.clone(), win.cursor_hidden))
+                .unwrap_or((None, false));
+            self.sync_main_client_mouse_owner(slot, grab, hidden);
+        }
 
         // 4. Finish this Client's 3D pass (world GUIs + per-window particles +
         //    postfx, plus forcefields/highlights on the focused Client) and

@@ -3877,6 +3877,7 @@ impl Physics {
                     | "Attachment1"
                     | "IsKinematic"
                     | "Enabled"
+                    | "State"
                     | "CollisionGroup"
                     | "CollisionGroupId"
                     | "Material"
@@ -3910,7 +3911,7 @@ impl Physics {
                             self.read_conveyor(doc, r, p.collider, true);
                         }
                     }
-                    if matches!(name.as_str(), "C0" | "C1" | "Transform" | "CurrentAngle")
+                    if matches!(name.as_str(), "C0" | "C1" | "CFrame0" | "Transform" | "CurrentAngle")
                         && self.joints.contains_key(&r)
                     {
                         joint_moved.insert(r);
@@ -3931,7 +3932,19 @@ impl Physics {
                                 am.push(r);
                             }
                         }
-                        if self.joints.contains_key(&r)
+                        if name == "State" && doc.class_of(r).is_some_and(|c| c == "WeldConstraint") {
+                            // State bit 0 controls Enabled, while bit 1 marks the
+                            // latched CFrame0. Rebuild adjacency only if the
+                            // enabled bit changed; otherwise re-pose the current
+                            // assembly using the updated stored offset.
+                            let was_live = self.joints.contains_key(&r);
+                            let is_live = joint_enabled(doc, r);
+                            if was_live != is_live {
+                                ends.extend(self.read_joint(doc, ws, r));
+                            } else if was_live {
+                                joint_moved.insert(r);
+                            }
+                        } else if self.joints.contains_key(&r)
                             || doc.class_of(r).is_some_and(|c| is_rigid_joint(&c))
                         {
                             ends.extend(self.read_joint(doc, ws, r));
@@ -12483,6 +12496,65 @@ mod tests {
             rel_rot.abs_diff_eq(new_c0.rot, 1e-3),
             "wheel local rot follows C0: got={rel_rot:?} want={:?}",
             new_c0.rot
+        );
+    }
+
+    #[test]
+    fn weld_constraint_state_changes_rebuild_the_assembly() {
+        let mut doc = Document::new_place();
+        let ws = doc.workspace().unwrap();
+        let a = doc.dom.insert(ws, part("A", Vec3::new(0.0, 30.0, 0.0), false));
+        let b = doc.dom.insert(ws, part("B", Vec3::new(2.0, 30.0, 0.0), false));
+        let weld = doc.dom.insert(
+            a,
+            InstanceBuilder::new("WeldConstraint")
+                .with_property("Part0", a)
+                .with_property("Part1", b)
+                .with_property("State", 1i32),
+        );
+        let mut p = Physics::new(&mut doc);
+        assert_eq!(p.counts().0, 1, "enabled WeldConstraint joins the parts");
+
+        doc.set_prop_live(weld, ustr("State"), Variant::Int32(0));
+        p.sync(&mut doc);
+        assert_eq!(p.counts().0, 2, "clearing State bit 0 splits the assembly");
+
+        doc.set_prop_live(weld, ustr("State"), Variant::Int32(1));
+        p.sync(&mut doc);
+        assert_eq!(p.counts().0, 1, "restoring State bit 0 joins the assembly");
+    }
+
+    #[test]
+    fn weld_constraint_cframe0_change_reposes_the_child_part() {
+        let mut doc = Document::new_place();
+        let ws = doc.workspace().unwrap();
+        let root = doc.dom.insert(
+            ws,
+            part("Root", Vec3::new(0.0, 40.0, 0.0), false)
+                .with_property("RootPriority", 1i32),
+        );
+        let child = doc.dom.insert(ws, part("Child", Vec3::new(2.0, 40.0, 0.0), false));
+        let weld = doc.dom.insert(
+            root,
+            InstanceBuilder::new("WeldConstraint")
+                .with_property("Part0", root)
+                .with_property("Part1", child)
+                .with_property("CFrame0", at(2.0, 0.0, 0.0))
+                .with_property("State", 3i32),
+        );
+        let mut p = Physics::new(&mut doc);
+        assert_eq!(p.counts().0, 1, "one rigid assembly");
+
+        doc.set_prop_live(weld, ustr("CFrame0"), Variant::CFrame(at(4.0, 0.0, 0.0)));
+        p.sync(&mut doc);
+        p.step(&mut doc, 1.0 / 60.0);
+
+        let root_pose = xform_of(&doc, root).unwrap();
+        let child_pose = xform_of(&doc, child).unwrap();
+        let relative = root_pose.rot.transpose() * (child_pose.pos - root_pose.pos);
+        assert!(
+            (relative - Vec3::new(4.0, 0.0, 0.0)).length() < 1e-3,
+            "child follows the latched WeldConstraint CFrame0: {relative:?}"
         );
     }
 
